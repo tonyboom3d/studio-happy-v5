@@ -144,6 +144,19 @@ const HANDOFF_UNKNOWN_PHRASES = [
     'לא הצלחתי למצוא',
 ];
 
+const AI_CODES = ['HUMAN_AGENT', 'CHECK_ORDER', 'CHECK_AVAILABILITY', 'NO_ANSWER'];
+const AI_CODE_REGEX = new RegExp(`\\b(${AI_CODES.join('|')})\\b`, 'g');
+
+/** Extracts classification code from model output; returns text with codes stripped. */
+export function parseAiCode(replyText) {
+    const raw = String(replyText || '');
+    const match = raw.match(AI_CODE_REGEX);
+    return {
+        code: match ? match[0] : '',
+        cleanedReply: raw.replace(AI_CODE_REGEX, '').trim(),
+    };
+}
+
 export const HANDOFF_REPLY_DEFAULT =
     'מצטער/ת, אין לי את המידע המדויק על זה כרגע 🙏\n\nלחץ/י על הכפתור למטה ונציג מהצוות יחזור אליך בהקדם 💬';
 

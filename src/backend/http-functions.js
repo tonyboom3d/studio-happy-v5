@@ -1,6 +1,6 @@
 import { ok, badRequest, serverError, response } from 'wix-http-functions';
 import wixSecretsBackend from 'wix-secrets-backend';
-import { checkRateLimit, checkGuardrails, detectHandoff, HANDOFF_REPLY_DEFAULT } from 'backend/aiGuardrails.js';
+import { checkRateLimit, checkGuardrails, detectHandoff, parseAiCode, HANDOFF_REPLY_DEFAULT } from 'backend/aiGuardrails.js';
 import {
   tagHandoff,
   syncAiResponseFields,
@@ -94,12 +94,13 @@ export async function get_availableDates(request) {
 
 const AI_DEFAULT_FALLBACK_TEXT = 'מצטערים, לא הצלחנו לענות כרגע 🙏';
 
-function aiOkBody({ reply, needsHandoff = false, guardrail = false, action = null } = {}) {
+function aiOkBody({ reply, needsHandoff = false, guardrail = false, action = null, aiCode = '' } = {}) {
   const text = String(reply || '').trim();
   if (action) {
     return {
       status: 'ok',
       reply: text,
+      ai_code: aiCode,
       needs_handoff: false,
       show_handoff_button: false,
       show_action_button: true,
@@ -115,6 +116,7 @@ function aiOkBody({ reply, needsHandoff = false, guardrail = false, action = nul
   return {
     status: 'ok',
     reply: text,
+    ai_code: aiCode,
     needs_handoff: handoff,
     show_handoff_button: handoff,
     show_action_button: false,
@@ -182,6 +184,27 @@ async function handleAiTurn({ subscriberId, userMessage, workshopName, action = 
       await upsertUserConversation(subscriberId, { lastActive: new Date(), lastWorkshop: workshopName });
       await tagHandoff(subscriberId, 'empty_ai_reply');
       return { reply: HANDOFF_REPLY_DEFAULT, needsHandoff: true };
+    }
+
+    const { code: aiCode, cleanedReply: codeStripped } = parseAiCode(rawReply);
+    if (aiCode) {
+      const isHandoffCode = aiCode === 'HUMAN_AGENT' || aiCode === 'NO_ANSWER';
+      if (isHandoffCode) {
+        await tagHandoff(subscriberId, aiCode.toLowerCase());
+        await upsertUserConversation(subscriberId, {
+          needsHumanReview: true,
+          needsReviewAt: new Date(),
+          lastActive: new Date(),
+          lastWorkshop: workshopName,
+        });
+      } else {
+        await upsertUserConversation(subscriberId, { lastActive: new Date(), lastWorkshop: workshopName });
+      }
+      return {
+        reply: aiCode === 'NO_ANSWER' && !codeStripped ? HANDOFF_REPLY_DEFAULT : codeStripped,
+        needsHandoff: isHandoffCode,
+        aiCode,
+      };
     }
 
     const { needsHandoff, cleanedReply, reason } = detectHandoff(rawReply, userMessage);
@@ -275,6 +298,7 @@ export async function post_manychatMessage(request) {
       reply: result.reply,
       needsHandoff: result.needsHandoff,
       action: result.action || null,
+      aiCode: result.aiCode || '',
     });
     await syncAiResponseFields(subscriberId, responseBody);
 

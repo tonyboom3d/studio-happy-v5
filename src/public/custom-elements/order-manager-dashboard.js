@@ -3288,6 +3288,29 @@ function __wdInjectGlobalAssets() {
             return `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300" title="רמת קושי">${difficulty}</span>`;
         }
 
+        function buildQuoteDetailsHtml(order) {
+            const d = order.quoteDetails;
+            if (!d) return '';
+            const rows = [
+                ['הצעה', d.quoteNumber ? `#${d.quoteNumber}` : ''],
+                ['סוג', d.tag],
+                ['סדנה', d.workshop],
+                ['מתכונת', d.closed ? 'סדנה סגורה' : ''],
+                ['כתובת', d.address],
+                ['חברה', d.company],
+                ['ילדים', String(order.children || 0)],
+                ['מלווים', String(order.adults || 0)],
+                ['תוספות', d.extras],
+                ['סה״כ', formatIls(d.total)],
+                ['מקדמה', d.deposit ? formatIls(d.deposit) : ''],
+                ['יתרה', d.balance ? formatIls(d.balance) : ''],
+                ['שולם', formatIls(d.paid)],
+                ['תשלום', d.payment],
+                ['חתימה', d.signature],
+            ].filter(([, v]) => v);
+            return `<div class="px-8 pt-5 pb-4 w-full"><h4 class="text-sm font-bold text-gray-800 mb-3">פרטי ההזמנה</h4><div class="grid grid-cols-2 md:grid-cols-3 gap-2">${rows.map(([k, v]) => `<div class="bg-pink-50 border border-pink-100 rounded-lg px-3 py-2"><span class="block text-[11px] text-pink-700 font-bold">${escapeHtml(k)}</span><span class="text-sm text-gray-800">${escapeHtml(v)}</span></div>`).join('')}</div></div>`;
+        }
+
         function buildPaymentSummaryHtml(order) {
             if (order.isLegacyOrder || !hasDashboardPermission('manageOrdersSystem')) return '';
             const total = Number(order.paidTotal) || 0;
@@ -4079,7 +4102,7 @@ function __wdInjectGlobalAssets() {
                 const isCeramics = o?.workshopType === 'ceramics';
                 // Pickup ("מוכן לאיסוף" / "פריט נאסף") applies to tufting rugs and
                 // ceramics pieces only — candles orders have no per-item pickup flow.
-                const supportsPickup = !isCandles && !isLegacy;
+                const supportsPickup = !isCandles && !isLegacy && !o.quoteDetails;
                 const pickupSummary = supportsPickup ? getPickupSummary(o) : null;
                 let pickupBtnClass = 'bg-gray-50 text-gray-400 border-gray-200';
                 if (pickupSummary && pickupSummary.total > 0) {
@@ -4104,7 +4127,11 @@ function __wdInjectGlobalAssets() {
                 const adultsWord = isCeramics ? 'משתתפים' : 'מבוגרים';
                 // Clear breakdown: adults / children (if any) / total rugs needed —
                 // replaces the ambiguous "x{quantity} משתתפים" single number.
-                const groupBreakdownHtml = `
+                const groupBreakdownHtml = o.quoteDetails ? `
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                        <span class="bg-purple-50 text-purple-700 border border-purple-200 px-1.5 py-0.5 rounded text-[10px] font-bold">${o.children || 0} ילדים</span>
+                        <span class="bg-indigo-50 text-indigo-700 border border-indigo-200 px-1.5 py-0.5 rounded text-[10px] font-bold">${o.adults || 0} מלווים</span>
+                    </div>` : `
                     <div class="flex items-center gap-1.5 flex-wrap">
                         <span class="bg-indigo-50 text-indigo-700 border border-indigo-200 px-1.5 py-0.5 rounded text-[10px] font-bold flex items-center gap-1" title="${adultsWord}">
                             <i class="ph-fill ph-user"></i>${o.adults || 0} ${adultsWord}
@@ -4238,6 +4265,7 @@ function __wdInjectGlobalAssets() {
                                     ${groupName}
                                     ${buildCustomerOrderLinkHtml(o)}
                                     ${legacyBadge}
+                                    ${o.quoteDetails ? `<span class="bg-pink-100 text-pink-700 px-1.5 py-0.5 rounded text-[10px] font-bold border border-pink-200">${escapeHtml(o.quoteDetails.tag)}</span>` : ''}
                                     ${checkinBadge}
                                     ${isCancelled ? '<span class="bg-red-100 text-red-600 px-2 py-0.5 rounded-md text-[10px] font-bold">בוטל</span>' : ''}
                                 </div>
@@ -4280,7 +4308,9 @@ function __wdInjectGlobalAssets() {
                 // 1. Sketches Carousel
                 let sketchesHtml = '';
                 const orderSketchTotals = getOrderSketchTotals(o);
-                if (requiresSketch && !isLegacy && !isCandles && orderSketchTotals.total > 0) {
+                if (o.quoteDetails) {
+                    sketchesHtml = buildQuoteDetailsHtml(o);
+                } else if (requiresSketch && !isLegacy && !isCandles && orderSketchTotals.total > 0) {
                     const existingSketches = sortSketchesByRugIndex(o.sketches || []);
                     sketchesHtml = `
                         <div class="px-8 pt-5 pb-2 w-full">

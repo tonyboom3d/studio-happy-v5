@@ -152,6 +152,98 @@ function formatTimeIL(dateObj) {
     return new Intl.DateTimeFormat('en-GB', { timeZone: ISRAEL_TZ, hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
 }
 
+const QUOTE_PAY_LABELS = { unpaid: 'לא שולם', deposit_paid: 'שולמה מקדמה', paid_full: 'שולם במלואו', awaiting_transfer_approval: 'אסמכתא לאישור' };
+const QUOTE_SIG_LABELS = { pending: 'ממתין לחתימה', signed: 'נחתם' };
+
+function ensureQuoteWorkshopTypes(typesMap) {
+    typesMap['quote-birthday'] = { id: 'quote-birthday', title: 'יום הולדת', colorHex: '#DB2777', requiresSketch: false, serviceIds: [] };
+    typesMap['quote-event'] = { id: 'quote-event', title: 'אירוע פרטי', colorHex: '#7C3AED', requiresSketch: false, serviceIds: [] };
+}
+
+function quoteLocalInstant(quote, hhmm) {
+    if (!quote?.eventDate) return null;
+    const base = startOfIsraelDay(new Date(quote.eventDate));
+    const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || ''));
+    if (!m) return base;
+    return new Date(base.getTime() + ((Number(m[1]) * 60 + Number(m[2])) * 60000));
+}
+
+function quotePhoneDisp(phone) {
+    const d = String(phone || '').replace(/\D/g, '');
+    return d.startsWith('972') ? `0${d.slice(3)}` : (phone || '');
+}
+
+/** A quote blocks the calendar only after it is paid (or marked paid). Those become their own dashboard row. */
+function mapCalendarQuote(quote, staffNames) {
+    const start = quoteLocalInstant(quote, quote.eventStartTime);
+    const end = quoteLocalInstant(quote, quote.eventEndTime);
+    const id = `quote-${quote._id}`;
+    const birthday = quote.eventType === 'birthday';
+    const kids = Number(quote.participants) || 0;
+    const adults = Number(quote.adults) || 0;
+    return {
+        staffIds: quote.assignedStaffIds || [],
+        workshop: {
+            id,
+            type: birthday ? 'quote-birthday' : 'quote-event',
+            title: quote.requestedWorkshop || (birthday ? 'יום הולדת' : 'אירוע פרטי'),
+            date: formatDateIL(start || quote.eventDate),
+            time: quote.eventStartTime || '',
+            endTime: quote.eventEndTime || '',
+            startTimestamp: start ? start.getTime() : null,
+            endTimestamp: end ? end.getTime() : null,
+            maxCapacity: Math.max(kids + adults, 1),
+            currentCapacity: kids + adults,
+            cmsCapacity: kids,
+            groupsCount: 1,
+            allGroupsCount: 1,
+            waitlist: 0,
+            instructors: (quote.assignedStaffIds || []).map((i) => staffNames[i]).filter(Boolean),
+            totalSketchesNeeded: 0, sketchesSelected: 0, sketchesReady: 0, checkedInCount: 0,
+            hasAlert: false, hasNotReadyAlert: false, isUrgent: false, unlinkedAddOns: [], isQuote: true,
+        },
+        order: {
+            id, workshopId: id, isQuoteOrder: true, workshopType: 'quote',
+            organizerName: quote.customerName || '',
+            organizerEmail: quote.customerEmail || '',
+            organizerPhone: quotePhoneDisp(quote.customerPhone),
+            adults, children: kids, quantity: kids + adults, rugCount: 0,
+            orderStatus: 'active', customerNotes: quote.customerNotes || '', notes: quote.notes || '',
+            sketches: [], selectedProducts: [], participantGroups: [], logs: [],
+            paidTotal: Number(quote.paidAmount) || 0,
+            quoteDetails: {
+                quoteNumber: quote.quoteNumber || '',
+                tag: birthday ? 'יום הולדת' : 'אירוע פרטי',
+                workshop: quote.requestedWorkshop || '',
+                closed: !!quote.workshopClosed,
+                address: [quote.eventLocation, quote.eventAddress].filter(Boolean).join(', '),
+                company: quote.companyName || '',
+                extras: (quote.extras || []).map((e) => e.title).filter(Boolean).join(', '),
+                total: Number(quote.totalAmount) || 0,
+                deposit: Number(quote.depositAmount) || 0,
+                balance: Number(quote.balanceAmount) || 0,
+                paid: Number(quote.paidAmount) || 0,
+                payment: QUOTE_PAY_LABELS[quote.paymentStatus] || '',
+                signature: QUOTE_SIG_LABELS[quote.signatureStatus] || '',
+            },
+        },
+    };
+}
+
+async function quoteStaffNameMap(quotes) {
+    const ids = [...new Set(quotes.flatMap((q) => q.assignedStaffIds || []))];
+    if (!ids.length) return {};
+    const res = await wixData.query('Dashboard_Roles').hasSome('_id', ids).limit(100).find(SA).catch(() => ({ items: [] }));
+    const map = {};
+    for (const r of res.items || []) map[r._id] = r.displayName || '';
+    return map;
+}
+
+async function calendarQuotesInRange(startDate, endDate) {
+    const res = await wixData.query('Quotes').ge('eventDate', startDate).le('eventDate', endDate).ne('status', 'cancelled').limit(200).find(SA).catch(() => ({ items: [] }));
+    return (res.items || []).filter((q) => q.calendarEventId);
+}
+
 // A same-day workshop stays on the dashboard until this long after it ends.
 const WORKSHOP_AFTER_END_GRACE_MS = 60 * 60 * 1000;
 // Pulls sessions that started late yesterday so the grace window still works after midnight.
@@ -1548,6 +1640,18 @@ export const getInitialDashboardData = webMethod(Permissions.SiteMember, async (
     for (const w of workshopRows) {
         w.allGroupsCount = w.groupsCount + (legacyGroupsBySessionId[w.id] || 0);
     }
+    const calendarQuotes = await calendarQuotesInRange(startDate, endDate);
+    if (calendarQuotes.length) {
+        const staffNames = await quoteStaffNameMap(calendarQuotes);
+        for (const quote of calendarQuotes) {
+            const mapped = mapCalendarQuote(quote, staffNames);
+            workshopRows.push(mapped.workshop);
+            dashboardOrders.push(mapped.order);
+            sessionAssignedEmployeeMap[mapped.workshop.id] = mapped.staffIds;
+        }
+    }
+    ensureQuoteWorkshopTypes(typesMap);
+
     const visibleWorkshopRows = workshopRows.filter(w =>
         filters?.includeAllOrders ? w.allGroupsCount > 0 : w.groupsCount > 0
     );
@@ -2786,8 +2890,31 @@ export const searchDashboardOrders = webMethod(Permissions.SiteMember, async (ra
         canManageOrdersSystem, hasSketchSewingSkill, myEmployeeId, serviceIdToTypeId, tuftingTypeIds, assignmentsByKey,
     }).slice(0, SEARCH_RESULT_LIMIT);
 
-    return enrichOrdersIntoDashboardPayload(scoped, { typesMap, serviceIdToTypeId, canManageOrdersSystem });
+    const payload = await enrichOrdersIntoDashboardPayload(scoped, { typesMap, serviceIdToTypeId, canManageOrdersSystem });
+    const quoteHits = await searchCalendarQuotes(query);
+    const visibleHits = canManageOrdersSystem ? quoteHits : quoteHits.filter((q) => (q.assignedStaffIds || []).includes(myEmployeeId));
+    if (visibleHits.length) {
+        const staffNames = await quoteStaffNameMap(visibleHits);
+        for (const quote of visibleHits) {
+            const mapped = mapCalendarQuote(quote, staffNames);
+            payload.workshops.push(mapped.workshop);
+            payload.orders.push(mapped.order);
+        }
+    }
+    return payload;
 });
+
+async function searchCalendarQuotes(query) {
+    const digits = String(query || '').replace(/\D/g, '');
+    const jobs = [wixData.query('Quotes').ne('status', 'cancelled').contains('customerName', query).limit(50).find(SA)];
+    if (digits.length >= 3) jobs.push(wixData.query('Quotes').ne('status', 'cancelled').contains('customerPhone', digits.replace(/^0/, '972')).limit(50).find(SA));
+    const num = Number(digits);
+    if (digits && Number.isFinite(num)) jobs.push(wixData.query('Quotes').ne('status', 'cancelled').eq('quoteNumber', num).limit(20).find(SA));
+    const results = await Promise.all(jobs.map((p) => p.catch(() => ({ items: [] }))));
+    const byId = new Map();
+    for (const res of results) for (const q of res.items || []) if (q.calendarEventId) byId.set(q._id, q);
+    return [...byId.values()];
+}
 
 /**
  * "איסוף פריטים" tab — every paid, non-cancelled tufting (incl. טאפטינג שבת)

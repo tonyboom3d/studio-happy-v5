@@ -3288,9 +3288,14 @@ function __wdInjectGlobalAssets() {
             return `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300" title="רמת קושי">${difficulty}</span>`;
         }
 
+        function quoteTypeLabel(w) {
+            return `🎂 ${w?.title || 'סדנה'}`;
+        }
+
         function buildQuoteDetailsHtml(order) {
             const d = order.quoteDetails;
             if (!d) return '';
+            const manager = hasDashboardPermission('manageOrdersSystem');
             const rows = [
                 ['הצעה', d.quoteNumber ? `#${d.quoteNumber}` : ''],
                 ['סוג', d.tag],
@@ -3301,14 +3306,20 @@ function __wdInjectGlobalAssets() {
                 ['ילדים', String(order.children || 0)],
                 ['מלווים', String(order.adults || 0)],
                 ['תוספות', d.extras],
-                ['סה״כ', formatIls(d.total)],
-                ['מקדמה', d.deposit ? formatIls(d.deposit) : ''],
-                ['יתרה', d.balance ? formatIls(d.balance) : ''],
-                ['שולם', formatIls(d.paid)],
                 ['תשלום', d.payment],
                 ['חתימה', d.signature],
-            ].filter(([, v]) => v);
-            return `<div class="px-8 pt-5 pb-4 w-full"><h4 class="text-sm font-bold text-gray-800 mb-3">פרטי ההזמנה</h4><div class="grid grid-cols-2 md:grid-cols-3 gap-2">${rows.map(([k, v]) => `<div class="bg-pink-50 border border-pink-100 rounded-lg px-3 py-2"><span class="block text-[11px] text-pink-700 font-bold">${escapeHtml(k)}</span><span class="text-sm text-gray-800">${escapeHtml(v)}</span></div>`).join('')}</div></div>`;
+            ];
+            if (manager) {
+                rows.push(
+                    ['סה״כ', d.total != null ? formatIls(d.total) : ''],
+                    ['מקדמה', Number(d.deposit) > 0 ? formatIls(d.deposit) : ''],
+                    ['יתרה', Number(d.balance) > 0 ? formatIls(d.balance) : ''],
+                    ['שולם', d.paid != null ? formatIls(d.paid) : ''],
+                );
+            }
+            const cells = rows.filter(([, v]) => v).map(([k, v]) => `<div class="bg-pink-50 border border-pink-100 rounded-lg px-3 py-2"><span class="block text-[11px] text-pink-700 font-bold">${escapeHtml(k)}</span><span class="text-sm text-gray-800">${escapeHtml(v)}</span></div>`).join('');
+            const notes = d.systemNotes ? `<div class="mt-3 bg-amber-50 border border-amber-100 rounded-lg p-3 text-sm text-amber-900"><strong class="block mb-0.5 text-xs text-amber-700">הערות מערכת</strong>${escapeHtml(d.systemNotes)}</div>` : '';
+            return `<div class="px-8 pt-5 pb-4 w-full"><h4 class="text-sm font-bold text-gray-800 mb-3">פרטי ההזמנה</h4><div class="grid grid-cols-2 md:grid-cols-3 gap-2">${cells}</div>${notes}</div>`;
         }
 
         function buildPaymentSummaryHtml(order) {
@@ -3917,7 +3928,7 @@ function __wdInjectGlobalAssets() {
                     </td>
                     <td class="px-6 py-4 whitespace-nowrap" data-label="סוג סדנה">
                         <div class="flex flex-col items-start gap-1">
-                            <span class="px-2.5 py-1 rounded-md text-sm font-bold" style="${colorHexToBadgeStyle(typeInfo.colorHex)}">${typeInfo.title}</span>
+                            <span class="px-2.5 py-1 rounded-md text-sm font-bold" style="${colorHexToBadgeStyle(typeInfo.colorHex)}">${escapeHtml(w.isQuote ? quoteTypeLabel(w) : typeInfo.title)}</span>
                             ${alertHtml}
                         </div>
                     </td>
@@ -3991,7 +4002,7 @@ function __wdInjectGlobalAssets() {
             // Update Header
             document.getElementById('spTitle').innerText = w.title;
             const tagEl = document.getElementById('spTag');
-            tagEl.innerText = typeInfo.title;
+            tagEl.innerText = w.isQuote ? quoteTypeLabel(w) : typeInfo.title;
             tagEl.className = 'px-2.5 py-1 rounded-md text-xs font-semibold';
             tagEl.setAttribute('style', colorHexToBadgeStyle(typeInfo.colorHex));
             document.getElementById('spDate').innerText = w.date;
@@ -4512,7 +4523,7 @@ function __wdInjectGlobalAssets() {
                 }
 
                 // 2b. Internal team notes
-                if (o.notes) {
+                if (o.notes && !o.quoteDetails) {
                     innerContent += `<div class="px-8 pb-2 pt-0 w-full"><div class="bg-amber-50 border border-amber-100 rounded-lg p-3 text-sm text-amber-800 flex items-start gap-2"><i class="ph-fill ph-note text-amber-500 mt-0.5"></i><div><strong class="block mb-0.5 text-xs text-amber-600">הערות צוות:</strong>${o.notes}</div></div></div>`;
                 }
                 

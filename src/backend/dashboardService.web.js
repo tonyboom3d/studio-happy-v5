@@ -218,7 +218,8 @@ function mapCalendarQuote(quote, staffNames) {
                 closed: !!quote.workshopClosed,
                 address: [quote.eventLocation, quote.eventAddress].filter(Boolean).join(', '),
                 company: quote.companyName || '',
-                extras: (quote.extras || []).map((e) => e.title).filter(Boolean).join(', '),
+                extras: (quote.extras || []).map((e) => e.title || e.name).filter(Boolean).join(', '),
+                systemNotes: quote.notes || '',
                 total: Number(quote.totalAmount) || 0,
                 deposit: Number(quote.depositAmount) || 0,
                 balance: Number(quote.balanceAmount) || 0,
@@ -228,6 +229,17 @@ function mapCalendarQuote(quote, staffNames) {
             },
         },
     };
+}
+
+/** Costs stay on the server for anyone who is not a manager. Extras stay as names only. */
+function hideQuoteCosts(order) {
+    if (!order?.quoteDetails) return order;
+    const details = { ...order.quoteDetails };
+    delete details.total;
+    delete details.deposit;
+    delete details.balance;
+    delete details.paid;
+    return { ...order, quoteDetails: details };
 }
 
 async function quoteStaffNameMap(quotes) {
@@ -1709,7 +1721,10 @@ export const getInitialDashboardData = webMethod(Permissions.SiteMember, async (
         scopedOrders = scopedOrders.filter(o => scopedWorkshopIds.has(o.workshopId));
     }
     if (!canManageOrdersSystem) {
-        scopedOrders = scopedOrders.map(({ paidTotal, paidDiscount, couponCode, couponName, promoCoupon, ecomOrderId, addOns, addOnsTotal, ...rest }) => rest);
+        scopedOrders = scopedOrders.map((order) => {
+            const { paidTotal, paidDiscount, couponCode, couponName, promoCoupon, ecomOrderId, addOns, addOnsTotal, ...rest } = order;
+            return hideQuoteCosts(rest);
+        });
         for (const w of scopedWorkshopRows) delete w.unlinkedAddOns;
     }
 
@@ -2898,7 +2913,7 @@ export const searchDashboardOrders = webMethod(Permissions.SiteMember, async (ra
         for (const quote of visibleHits) {
             const mapped = mapCalendarQuote(quote, staffNames);
             payload.workshops.push(mapped.workshop);
-            payload.orders.push(mapped.order);
+            payload.orders.push(canManageOrdersSystem ? mapped.order : hideQuoteCosts(mapped.order));
         }
     }
     return payload;

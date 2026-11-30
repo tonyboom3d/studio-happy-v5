@@ -11,7 +11,7 @@ const L = {
     sig: { pending: 'ממתין', signed: 'נחתם' },
     pay: { unpaid: 'לא שולם', deposit_paid: 'שולמה מקדמה', paid_full: 'שולם במלואו', awaiting_transfer_approval: 'אסמכתא לאישור' },
     type: { birthday: 'יום הולדת', event: 'אירוע' },
-    method: { online: 'אונליין', bank_transfer: 'העברה בנקאית' },
+    method: { online: 'אונליין', bank_transfer: 'העברה בנקאית', manual: 'סומן ידנית' },
     action: {
         created: 'נוצר', edited: 'נערך', price_changed: 'מחיר שונה', sent_whatsapp: 'נשלח בוואטסאפ', link_copied: 'קישור הועתק',
         viewed: 'נצפה', signed: 'נחתם', pdf_generated: 'PDF נוצר', email_sent: 'מייל נשלח', payment_started: 'תשלום התחיל',
@@ -21,7 +21,7 @@ const L = {
         payment_refunded: 'תשלום הוחזר', transfer_rejected: 'העברה נדחתה', quote_prepared: 'הוכנה לשליחה', quote_reprepared: 'הוכנה מחדש',
         quote_updated: 'עדכונים להצעה', staff_assigned: 'שובץ עובד', expired: 'פג תוקף', cancelled: 'בוטל',
         calendar_block_failed: 'חסימת יומן נכשלה', paid_email_sent: 'נשלח מייל אישור תשלום', paid_whatsapp_sent: 'נשלח וואטסאפ אישור תשלום',
-        staff_notified: 'נשלחה הודעה לצוות',
+        staff_notified: 'נשלחה הודעה לצוות', manual_paid: 'סומנה כשולמה ידנית',
     },
     actor: { admin: '👤', customer: '🙋', system: '⚙️' },
 };
@@ -85,6 +85,9 @@ tr.row.alert td{background:#fff1f2}tr.row.alert:hover td{background:#ffe4e6}
 .dlg p{margin:0 0 16px;font-size:16px;line-height:1.5}
 .dlg .row{display:flex;gap:8px;justify-content:flex-end}
 .dlg input{width:100%;margin:0 0 14px}
+.dlg textarea{width:100%;margin:0 0 10px;min-height:84px}
+.dlg .chk{display:flex;align-items:center;gap:8px;margin:0 0 8px}.dlg .chk input{width:auto;margin:0}
+.dlg .dnote{font-size:14px;color:#475569;margin:0 0 12px;line-height:1.5}.dlg .derr{color:#dc2626;font-size:14px;margin:-4px 0 10px}
 .mask{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:20}
 .drawer{position:fixed;top:0;bottom:0;left:0;width:min(720px,100%);background:#f8fafc;z-index:21;overflow:auto;box-shadow:4px 0 24px rgba(0,0,0,.2);font-size:16px}
 .drawer input,.drawer select,.drawer textarea{font-size:17px;padding:10px 12px}
@@ -508,6 +511,11 @@ class QuotesDashboard extends HTMLElement {
             if (x) { x.price = Math.max(0, Number(t.value) || 0); this.refreshSum(); }
             return;
         }
+        if (t.dataset.mp && this.s.dialog?.kind === 'manualPaid') {
+            this.s.dialog[t.dataset.mp] = t.type === 'checkbox' ? t.checked : t.value;
+            if (t.dataset.mp === 'note') this.s.dialog.err = '';
+            return;
+        }
         if (t.dataset.f && this.s.detail?.draft) this.readField(t);
         if (t.dataset.t && this.s.modal?.tpl) this.s.modal.tpl[t.dataset.t] = t.type === 'checkbox' ? t.checked : t.value;
         if (t.dataset.c && this.s.modal?.tpl) this.s.modal.tpl.config[t.dataset.c] = t.value;
@@ -569,7 +577,11 @@ class QuotesDashboard extends HTMLElement {
         const segChip = e.target.closest('.rte .optg');
         if (segChip) return this.openSeg(segChip, false);
         const el0 = e.target.closest('[data-act]');
-        if (el0?.dataset.act === 'dlgOk') return this.closeDialog(true);
+        if (el0?.dataset.act === 'dlgOk') {
+            const dg = this.s.dialog;
+            if (dg?.kind === 'manualPaid' && String(dg.note || '').trim().length < 3) { dg.err = 'חובה לפרט כיצד ובאיזה אופן בוצע התשלום.'; return this.render(); }
+            return this.closeDialog(true);
+        }
         if (el0?.dataset.act === 'dlgNo') return this.closeDialog(false);
         if (el0?.dataset.act === 'dlgCopy') return this.copyDlg();
         if (this.s.dialog) return;
@@ -616,6 +628,7 @@ class QuotesDashboard extends HTMLElement {
         if (a === 'delExtra') { this.s.detail.draft.extras.splice(Number(el.dataset.i), 1); return this.render(); }
         if (a === 'delStaff') { this.toggleStaff(el.dataset.id, false); return this.render(); }
         if (a === 'approveTransfer' || a === 'rejectTransfer') return this.reviewTransfer(a === 'approveTransfer');
+        if (a === 'markPaid') return this.markPaid();
         if (a === 'sendEmail' || a === 'sendWhatsapp') return this.sendQuote(a === 'sendEmail' ? 'email' : 'whatsapp');
         if (a === 'prepare') return this.prepare();
         if (a === 'preview') return this.preview();
@@ -830,6 +843,22 @@ class QuotesDashboard extends HTMLElement {
         } catch (err) { await this.fail(err); }
     }
 
+    async markPaid() {
+        if (this.s.paying) return;
+        const q = this.s.detail.quote;
+        const remaining = round2((Number(q.totalAmount) || 0) - (Number(q.paidAmount) || 0));
+        const dlg = { kind: 'manualPaid', signed: q.status === 'signed', remaining, note: '', email: true, wa: true, err: '' };
+        if (!(await this.ask(dlg))) return;
+        this.s.paying = true; this.render();
+        try {
+            const r = await this.req('markPaid', { id: this.s.detail.id, note: dlg.note.trim(), notifyEmail: !!dlg.email, notifyWhatsapp: !!dlg.wa });
+            this.s.paying = false;
+            this.toast(r.signed ? 'ההזמנה סומנה כשולמה ונכנסה ליומן' : 'ההזמנה נכנסה ליומן. אישור יישלח לאחר חתימת הלקוח');
+            await this.openDetail(this.s.detail.id);
+            this.load();
+        } catch (err) { this.s.paying = false; await this.fail(err); }
+    }
+
     async preview() {
         try {
             const r = await this.req('preview', { id: this.s.detail.id, templateId: this.s.detail.draft?.templateId || this.s.detail.quote.templateId });
@@ -885,6 +914,18 @@ class QuotesDashboard extends HTMLElement {
             return `<div class="dlgmask" data-act="dlgNo"></div><div class="dlg" role="dialog"><h2>${esc(d.title)}</h2>
                 <input id="dlgUrl" readonly value="${esc(d.url || '')}">
                 <div class="row"><button class="btn-p" data-act="dlgCopy">העתק</button><button data-act="dlgNo">סגור</button></div></div>`;
+        }
+        if (d.kind === 'manualPaid') {
+            const when = d.signed
+                ? 'ההצעה חתומה: ההזמנה תאושר ותיכנס ליומן, ואישור יישלח ללקוח לפי הבחירה.'
+                : 'ההצעה עדיין לא נחתמה: ההזמנה תיכנס ליומן, אך הודעת הסיכום תישלח רק אחרי שהלקוח יחתום בקישור.';
+            return `<div class="dlgmask" data-act="dlgNo"></div><div class="dlg" role="dialog"><h2>סימון ההזמנה כשולמה</h2>
+                <p class="dnote">פעולה זו רושמת תשלום מלא של <b>${money(d.remaining)}</b> ללא סליקה במערכת. ${when}</p>
+                <textarea data-mp="note" placeholder="פרטי התשלום ואיך בוצע (חובה): למשל מזומן ביום..., העברה מס׳ אסמכתא...">${esc(d.note || '')}</textarea>
+                ${d.err ? `<div class="derr">${esc(d.err)}</div>` : ''}
+                <label class="chk"><input type="checkbox" data-mp="email"${d.email ? ' checked' : ''}> לשלוח ללקוח אישור במייל עם פרטי ההזמנה</label>
+                <label class="chk"><input type="checkbox" data-mp="wa"${d.wa ? ' checked' : ''}> לשלוח ללקוח אישור בוואטסאפ עם פרטי ההזמנה</label>
+                <div class="row"><button class="btn-p" data-act="dlgOk">כן, סמן כשולמה</button><button data-act="dlgNo">ביטול</button></div></div>`;
         }
         const alert = d.kind === 'alert';
         return `<div class="dlgmask" data-act="${alert ? 'dlgOk' : 'dlgNo'}"></div><div class="dlg" role="dialog">
@@ -1279,12 +1320,17 @@ class QuotesDashboard extends HTMLElement {
         }
         if (tab === 'payment') {
             const pays = dt.payments.map((p) => `<li><div><b>${money(p.amount)}</b> · ${esc(p.stage)} · ${esc(L.method[p.method] || p.method)} · <span class="badge ${p.status === 'paid' ? 'green' : p.status === 'failed' ? 'red' : 'amber'}">${esc(p.status)}</span> <span class="sub">${dmyTime(p.paidAt || p._createdDate)}</span></div></li>`).join('') || '<li class="sub">אין תשלומים</li>';
+            const canMarkPaid = ['draft', 'sent', 'viewed', 'signed'].includes(q.status) && q.publicToken && (Number(q.totalAmount) || 0) - (Number(q.paidAmount) || 0) > 0;
+            const markPane = canMarkPaid ? pane('✅ סימון כשולמה', `<div class="sub" style="margin-bottom:8px">לתשלום שבוצע מחוץ למערכת (מזומן, העברה, מכשיר סליקה). ההזמנה תיכנס ליומן.</div>
+                <button type="button" class="btn-p${this.s.paying ? ' busy' : ''}" data-act="markPaid"${this.s.paying ? ' disabled' : ''}>${this.s.paying ? '<i class="spin"></i>מעדכן...' : 'סמן הזמנה כשולמה'}</button>`) : '';
             return pane('💳 אמצעי תשלום מותרים', `${paySwitch('allowOnlinePayment', 'תשלום מקוון', 'ביט / אשראי / Apple Pay', d, dis)}${paySwitch('allowBankTransfer', 'העברה בנקאית', 'הלקוח מעלה אסמכתא לאישור', d, dis)}
                     <div class="sub" style="margin-top:8px">נבחר ע"י הלקוח: ${esc(L.method[q.selectedPaymentMethod] || '—')} · ${badge(L.pay, 'pay', q.paymentStatus)} · חתימה: ${badge(L.sig, 'sig', q.signatureStatus)}</div>`)
+                + markPane
                 + pane('🧾 תשלומים ואסמכתאות', `<ul class="tl">${pays}</ul>${this.proofsTable(dt.proofs)}`);
         }
         const logDetail = (l) => {
             const ch = l.details?.changes;
+            if (l.action === 'manual_paid' && l.details?.note) return `<ul class="chg"><li><b>סכום:</b> ${money(l.details.amount)}</li><li><b>פרטי התשלום:</b> ${esc(l.details.note)}</li></ul>`;
             if (!Array.isArray(ch) || !ch.length) return '';
             return `<ul class="chg">${ch.map((c) => `<li><b>${esc(c.label)}:</b> ${c.text ? esc(c.text) : `מ-${esc(c.from)} ל-${esc(c.to)}`}</li>`).join('')}</ul>`;
         };

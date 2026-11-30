@@ -3,6 +3,7 @@ import { loadQuotesDashboard, listQuotes, getQuote, getQuoteStaff } from 'backen
 import {
     updateQuote, cancelQuote, syncQuoteLeads, listTemplates, saveTemplate, deleteTemplate,
     previewQuote, prepareQuote, getQuoteLink, approveBankTransfer, rejectBankTransfer, sendQuote,
+    markQuotePaidManually,
 } from 'backend/quotesAdmin.web.js';
 
 const CE_ID = '#customElement2';
@@ -34,6 +35,7 @@ const handlers = {
     approveTransfer: (p) => approveBankTransfer(p.id, p.actorName),
     rejectTransfer: (p) => rejectBankTransfer(p.id, p.actorName),
     send: (p) => sendQuote(p.id, p.channels, p.actorName),
+    markPaid: (p) => markQuotePaidManually(p.id, { note: p.note, notifyEmail: p.notifyEmail, notifyWhatsapp: p.notifyWhatsapp }, p.actorName),
     link: (p) => getQuoteLink(p.id, p.actorName),
 };
 

@@ -11,6 +11,7 @@ import { writeQuoteLog } from 'backend/quoteLog.js';
 import { computeViewState, TOKEN_RE } from 'backend/quoteState.js';
 import wixPayBackend from 'wix-pay-backend';
 import { notifyManagers } from 'backend/quoteNotify.js';
+import { onSignedAfterManualPayment } from 'backend/quotePostPayment.js';
 import { QUOTE_ITEM_PREFIX, STAGE_LABELS, nextPayment, syncPendingOnlinePayments } from 'backend/quotePayments.js';
 import { quoteError } from 'backend/quoteErrors.js';
 import { proofRows, mediaHttpsUrl } from 'backend/quoteMedia.js';
@@ -204,12 +205,15 @@ export const signQuote = webMethod(Permissions.Anyone, async (token, input = {})
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(signerEmail)) throw new Error('VALIDATION:כתובת האימייל אינה תקינה.');
     if (signerPhone.replace(/\D/g, '').length < 9) throw new Error('VALIDATION:מספר הטלפון אינו תקין.');
 
-    const plan = input.selectedPaymentPlan;
-    const method = input.selectedPaymentMethod;
-    if (!['full', 'deposit'].includes(plan)) throw new Error('VALIDATION:יש לבחור מסלול תשלום.');
-    if (plan === 'deposit' && !(Number(q.depositAmount) > 0 && Number(q.balanceAmount) > 0)) throw new Error('VALIDATION:מסלול מקדמה אינו זמין בהצעה זו.');
-    if (method === 'online' ? !q.allowOnlinePayment : method === 'bank_transfer' ? !q.allowBankTransfer : true) {
-        throw new Error('VALIDATION:אמצעי התשלום שנבחר אינו זמין.');
+    const prepaid = q.paymentStatus === 'paid_full'; // admin marked it paid: signing only, no payment step
+    const plan = prepaid ? 'full' : input.selectedPaymentPlan;
+    const method = prepaid ? 'manual' : input.selectedPaymentMethod;
+    if (!prepaid) {
+        if (!['full', 'deposit'].includes(plan)) throw new Error('VALIDATION:יש לבחור מסלול תשלום.');
+        if (plan === 'deposit' && !(Number(q.depositAmount) > 0 && Number(q.balanceAmount) > 0)) throw new Error('VALIDATION:מסלול מקדמה אינו זמין בהצעה זו.');
+        if (method === 'online' ? !q.allowOnlinePayment : method === 'bank_transfer' ? !q.allowBankTransfer : true) {
+            throw new Error('VALIDATION:אמצעי התשלום שנבחר אינו זמין.');
+        }
     }
 
     const amounts = computeAmounts(q);
@@ -244,6 +248,7 @@ export const signQuote = webMethod(Permissions.Anyone, async (token, input = {})
     }, SA);
     await writeQuoteLog(q._id, 'signed', { plan, method, hash, signerName, signerEmail, signerPhone }, customerActor(q));
     notifyManagers('manager_quote_signed', saved);
+    if (prepaid) await onSignedAfterManualPayment(saved._id);
     return { viewState: computeViewState(saved) };
     } catch (err) { return quoteError(err, { exposeRaw: false }); }
 });

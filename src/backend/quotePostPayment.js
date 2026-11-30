@@ -1,6 +1,6 @@
 // After a quote payment is marked paid: calendar block + overlap alert (first payment), staff, customer email + WhatsApp. Never throws.
 import wixData from 'wix-data';
-import { writeQuoteLog } from 'backend/quoteLog.js';
+import { writeQuoteLog, listQuoteLog } from 'backend/quoteLog.js';
 import { blockQuoteCalendar, findWorkshopOverlaps, quoteWindow } from 'backend/quoteCalendar.js';
 import { notifyManagers, quoteVars, sendQuotePaidEmail, sendQuotePaidManyChat } from 'backend/quoteNotify.js';
 import { syncStaffNotifications } from 'backend/quoteStaffNotify.js';
@@ -34,21 +34,47 @@ async function blockAndCheck(quote) {
     return quote;
 }
 
-/** row = the QuotePayments row that just became paid. Call after recomputePaymentState. */
-export async function onQuotePaid(quoteId, row = {}) {
+async function notifyCustomerPaid(quote, row, channels) {
+    const payment = { amount: row.amount, stageLabel: STAGE_LABELS[row.stage] || row.stage || '' };
+    if (channels.email) {
+        const email = await sendQuotePaidEmail(quote, payment);
+        if (email.sent) await writeQuoteLog(quote._id, 'paid_email_sent', { stage: row.stage, amount: row.amount }, SYSTEM);
+        else if (email.reason !== 'no-email') console.warn('[quotePostPayment] paid email not sent:', email.reason, email.error || '');
+    }
+    if (channels.whatsapp) {
+        const wa = await sendQuotePaidManyChat(quote, payment);
+        if (wa.sent) await writeQuoteLog(quote._id, 'paid_whatsapp_sent', { stage: row.stage, amount: row.amount }, SYSTEM);
+    }
+}
+
+/**
+ * row = the QuotePayments row that just became paid. Call after recomputePaymentState.
+ * opts.customer = { email, whatsapp } limits the customer confirmation (default: both).
+ */
+export async function onQuotePaid(quoteId, row = {}, opts = {}) {
     try {
         let quote = await wixData.get('Quotes', quoteId, SA);
         if (!quote || quote.status === 'cancelled') return;
         if (!quote.calendarEventId) quote = await blockAndCheck(quote);
         quote = await syncStaffNotifications(quote);
-
-        const payment = { amount: row.amount, stageLabel: STAGE_LABELS[row.stage] || row.stage || '' };
-        const email = await sendQuotePaidEmail(quote, payment);
-        if (email.sent) await writeQuoteLog(quoteId, 'paid_email_sent', { stage: row.stage, amount: row.amount }, SYSTEM);
-        else if (email.reason !== 'no-email') console.warn('[quotePostPayment] paid email not sent:', email.reason, email.error || '');
-        const wa = await sendQuotePaidManyChat(quote, payment);
-        if (wa.sent) await writeQuoteLog(quoteId, 'paid_whatsapp_sent', { stage: row.stage, amount: row.amount }, SYSTEM);
+        await notifyCustomerPaid(quote, row, { email: true, whatsapp: true, ...(opts.customer || {}) });
     } catch (err) {
         console.error('[quotePostPayment] failed:', quoteId, err?.message || err);
+    }
+}
+
+/** Customer signs a quote an admin already marked paid: staff assignment + the confirmation the admin chose. Never throws. */
+export async function onSignedAfterManualPayment(quoteId) {
+    try {
+        const quote = await wixData.get('Quotes', quoteId, SA);
+        if (!quote || quote.status !== 'signed' || quote.paymentStatus !== 'paid_full') return;
+        const synced = await syncStaffNotifications(quote);
+        const log = await listQuoteLog(quoteId, 100);
+        const manual = log.find((l) => l.action === 'manual_paid');
+        const channels = { email: !!manual?.details?.notifyEmail, whatsapp: !!manual?.details?.notifyWhatsapp };
+        if (!channels.email && !channels.whatsapp) return;
+        await notifyCustomerPaid(synced, { amount: manual?.details?.amount ?? quote.totalAmount, stage: manual?.details?.stage || 'full' }, channels);
+    } catch (err) {
+        console.error('[quotePostPayment] after-sign confirmation failed:', quoteId, err?.message || err);
     }
 }

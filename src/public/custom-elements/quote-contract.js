@@ -295,12 +295,15 @@ class QuoteContract extends HTMLElement {
         if (String(f.name).trim().length < 2) return 'יש להזין שם מלא.';
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(f.email).trim())) return 'יש להזין כתובת אימייל תקינה.';
         if (String(f.phone).replace(/\D/g, '').length < 9) return 'יש להזין מספר טלפון תקין.';
-        if (!f.plan) return 'יש לבחור מסלול תשלום.';
-        if (!f.method) return 'יש לבחור אמצעי תשלום.';
+        if (!this.isPrepaid(this.data) && !f.plan) return 'יש לבחור מסלול תשלום.';
+        if (!this.isPrepaid(this.data) && !f.method) return 'יש לבחור אמצעי תשלום.';
         if (this.ink < 25) return 'יש לחתום בתיבת החתימה.';
         if (!f.approve) return 'יש לאשר את תנאי ההסכם.';
         return '';
     }
+
+    /** The studio already recorded the full payment: the customer only signs. */
+    isPrepaid(d) { return d?.paymentStatus === 'paid_full' && d?.viewState === 'ready_to_sign'; }
 
     async sign() {
         const f = this.form;
@@ -315,7 +318,7 @@ class QuoteContract extends HTMLElement {
                 signerName: f.name.trim(), signerEmail: f.email.trim(), signerPhone: f.phone.trim(), userAgent: navigator.userAgent,
             });
             signed = true;
-            if (f.method === 'online') {
+            if (!this.isPrepaid(this.data) && f.method === 'online') {
                 // Payment continues in the same flow: the secure card window opens right after signing.
                 this.busyMsg = 'החתימה נשמרה. מכינים תשלום מאובטח...'; this.render();
                 await this.req('pay', { stage: f.plan === 'deposit' ? 'deposit' : 'full' });
@@ -468,8 +471,10 @@ class QuoteContract extends HTMLElement {
                 ${field('name', 'שם מלא', 'text', 'ישראל ישראלי')}
                 ${field('email', 'אימייל', 'email', 'name@example.com')}
                 ${field('phone', 'טלפון', 'tel', '050-0000000')}
-                <div class="fld"><span>מסלול תשלום <i>*</i></span><div class="chips">${plans}</div></div>
-                <div class="fld"><span>אמצעי תשלום <i>*</i></span><div class="chips">${methods}</div></div>
+                ${this.isPrepaid(d)
+        ? `<div class="fld"><div class="ok" style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:10px;font-weight:700">✅ התשלום על סך ${money(d.totalAmount)} כבר התקבל. נותר רק לחתום.</div></div>`
+        : `<div class="fld"><span>מסלול תשלום <i>*</i></span><div class="chips">${plans}</div></div>
+                <div class="fld"><span>אמצעי תשלום <i>*</i></span><div class="chips">${methods}</div></div>`}
                 <div class="fld"><span>חתימה דיגיטלית <i>*</i></span>
                   <div class="sigwrap"><canvas id="sig"></canvas><div class="sigph">חתום כאן באמצעות העכבר או המגע</div></div>
                   <div class="sigrow"><span class="sub">החתימה תישמר כחתימה דיגיטלית מאושרת</span><button class="link" data-act="clear"${dis}>נקה חתימה</button></div>

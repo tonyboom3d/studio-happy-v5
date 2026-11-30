@@ -298,6 +298,39 @@ export const rejectBankTransfer = webMethod(Permissions.Admin, async (quoteId, a
     } catch (err) { return quoteError(err); }
 });
 
+/**
+ * Admin marks the remaining balance as paid (cash, bank, card machine...). The note is mandatory.
+ * Calendar + staff follow the normal paid flow. The customer confirmation goes out now only if the quote is signed;
+ * otherwise it is sent when the customer signs (see onSignedAfterManualPayment).
+ */
+export const markQuotePaidManually = webMethod(Permissions.Admin, async (quoteId, input = {}, actorName) => {
+    try {
+    const quote = await wixData.get('Quotes', quoteId, SA);
+    if (!quote) throw new Error('NOT_FOUND:ההצעה לא נמצאה.');
+    if (!['draft', 'sent', 'viewed', 'signed'].includes(quote.status)) throw new Error('VALIDATION:ניתן לסמן כשולמה רק הצעה שהוכנה לשליחה ואינה בוטלה או פגה.');
+    const note = String(input.note || '').trim().slice(0, 1000);
+    if (note.length < 3) throw new Error('VALIDATION:יש לפרט כיצד ובאיזה אופן בוצע התשלום.');
+    const remaining = Math.round(((Number(quote.totalAmount) || 0) - (Number(quote.paidAmount) || 0)) * 100) / 100;
+    if (!(remaining > 0)) throw new Error('VALIDATION:ההצעה כבר שולמה במלואה.');
+
+    const actor = await getActor(actorName);
+    const stage = Number(quote.paidAmount) > 0 ? 'balance' : 'full';
+    const pendingBank = await wixData.query('QuotePayments').eq('quoteId', quoteId).eq('method', 'bank_transfer').eq('status', 'pending').find(SA);
+    await Promise.all(pendingBank.items.map((r) => wixData.update('QuotePayments', { ...r, status: 'rejected', approvedBy: actor.name || actor.userId }, SA)));
+    const row = await wixData.insert('QuotePayments', {
+        quoteId, wixPaymentId: `manual:${quoteId}:${Date.now()}`, stage, amount: remaining, method: 'manual',
+        status: 'paid', paidAt: new Date(), approvedBy: actor.name || actor.userId,
+    }, SA);
+    const updated = await recomputePaymentState(quoteId);
+    const signed = updated?.status === 'signed';
+    const notifyEmail = input.notifyEmail === true;
+    const notifyWhatsapp = input.notifyWhatsapp === true;
+    await writeQuoteLog(quoteId, 'manual_paid', { note, amount: remaining, stage, signed, notifyEmail, notifyWhatsapp }, actor);
+    await onQuotePaid(quoteId, row, { customer: { email: signed && notifyEmail, whatsapp: signed && notifyWhatsapp } });
+    return { quote: await wixData.get('Quotes', quoteId, SA), signed };
+    } catch (err) { return quoteError(err); }
+});
+
 export const syncQuoteLeads = webMethod(Permissions.Admin, async (actorName) => {
     try {
     const summary = await backfillQuoteLeads();

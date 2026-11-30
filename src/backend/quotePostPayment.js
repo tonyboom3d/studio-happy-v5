@@ -55,7 +55,7 @@ export async function onQuotePaid(quoteId, row = {}, opts = {}) {
     try {
         let quote = await wixData.get('Quotes', quoteId, SA);
         if (!quote || quote.status === 'cancelled') return;
-        if (!quote.calendarEventId) quote = await blockAndCheck(quote);
+        if (!quote.calendarEventId && !opts.skipCalendar) quote = await blockAndCheck(quote);
         quote = await syncStaffNotifications(quote);
         await notifyCustomerPaid(quote, row, { email: true, whatsapp: true, ...(opts.customer || {}) });
     } catch (err) {
@@ -68,9 +68,11 @@ export async function onSignedAfterManualPayment(quoteId) {
     try {
         const quote = await wixData.get('Quotes', quoteId, SA);
         if (!quote || quote.status !== 'signed' || quote.paymentStatus !== 'paid_full') return;
-        const synced = await syncStaffNotifications(quote);
         const log = await listQuoteLog(quoteId, 100);
         const manual = log.find((l) => l.action === 'manual_paid');
+        let current = quote;
+        if (!current.calendarEventId && manual?.details?.calendarNow === false) current = await blockAndCheck(current); // admin chose "calendar after signing"
+        const synced = await syncStaffNotifications(current);
         const channels = { email: !!manual?.details?.notifyEmail, whatsapp: !!manual?.details?.notifyWhatsapp };
         if (!channels.email && !channels.whatsapp) return;
         await notifyCustomerPaid(synced, { amount: manual?.details?.amount ?? quote.totalAmount, stage: manual?.details?.stage || 'full' }, channels);

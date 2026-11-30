@@ -86,6 +86,7 @@ tr.row.alert td{background:#fff1f2}tr.row.alert:hover td{background:#ffe4e6}
 .dlg .row{display:flex;gap:8px;justify-content:flex-end}
 .dlg input{width:100%;margin:0 0 14px}
 .dlg textarea{width:100%;margin:0 0 10px;min-height:84px}
+.dlg h2 .warn{vertical-align:-4px;margin-inline-end:4px}
 .dlg .chk{display:flex;align-items:center;gap:8px;margin:0 0 8px}.dlg .chk input{width:auto;margin:0}
 .dlg .dnote{font-size:14px;color:#475569;margin:0 0 12px;line-height:1.5}.dlg .derr{color:#dc2626;font-size:14px;margin:-4px 0 10px}
 .mask{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:20}
@@ -579,6 +580,7 @@ class QuotesDashboard extends HTMLElement {
         const el0 = e.target.closest('[data-act]');
         if (el0?.dataset.act === 'dlgOk') {
             const dg = this.s.dialog;
+            if (dg?.kind === 'manualPaid' && Date.now() < dg.until) return;
             if (dg?.kind === 'manualPaid' && String(dg.note || '').trim().length < 3) { dg.err = 'חובה לפרט כיצד ובאיזה אופן בוצע התשלום.'; return this.render(); }
             return this.closeDialog(true);
         }
@@ -847,13 +849,25 @@ class QuotesDashboard extends HTMLElement {
         if (this.s.paying) return;
         const q = this.s.detail.quote;
         const remaining = round2((Number(q.totalAmount) || 0) - (Number(q.paidAmount) || 0));
-        const dlg = { kind: 'manualPaid', signed: q.status === 'signed', remaining, note: '', email: true, wa: true, err: '' };
-        if (!(await this.ask(dlg))) return;
+        const dlg = { kind: 'manualPaid', signed: q.status === 'signed', remaining, note: '', email: true, wa: true, cal: 'now', err: '', until: Date.now() + 3000 };
+        const tick = setInterval(() => {
+            if (this.s.dialog !== dlg) return clearInterval(tick);
+            const b = this.root.getElementById('mpOk');
+            const left = Math.ceil((dlg.until - Date.now()) / 1000);
+            if (!b) return;
+            if (left > 0) b.textContent = `כן, סמן כשולמה (${left})`;
+            else { b.disabled = false; b.textContent = 'כן, סמן כשולמה'; clearInterval(tick); }
+        }, 250);
+        const confirmed = await this.ask(dlg);
+        clearInterval(tick);
+        if (!confirmed) return;
         this.s.paying = true; this.render();
         try {
-            const r = await this.req('markPaid', { id: this.s.detail.id, note: dlg.note.trim(), notifyEmail: !!dlg.email, notifyWhatsapp: !!dlg.wa });
+            const r = await this.req('markPaid', { id: this.s.detail.id, note: dlg.note.trim(), notifyEmail: !!dlg.email, notifyWhatsapp: !!dlg.wa, calendarNow: dlg.signed || dlg.cal !== 'after' });
             this.s.paying = false;
-            this.toast(r.signed ? 'ההזמנה סומנה כשולמה ונכנסה ליומן' : 'ההזמנה נכנסה ליומן. אישור יישלח לאחר חתימת הלקוח');
+            this.toast(dlg.signed ? 'ההזמנה סומנה כשולמה ונכנסה ליומן'
+                : dlg.cal === 'after' ? 'ההזמנה סומנה כשולמה. תיכנס ליומן ותישלח הודעה אחרי חתימת הלקוח'
+                    : 'ההזמנה נכנסה ליומן. אישור יישלח לאחר חתימת הלקוח');
             await this.openDetail(this.s.detail.id);
             this.load();
         } catch (err) { this.s.paying = false; await this.fail(err); }
@@ -916,16 +930,18 @@ class QuotesDashboard extends HTMLElement {
                 <div class="row"><button class="btn-p" data-act="dlgCopy">העתק</button><button data-act="dlgNo">סגור</button></div></div>`;
         }
         if (d.kind === 'manualPaid') {
-            const when = d.signed
-                ? 'ההצעה חתומה: ההזמנה תאושר ותיכנס ליומן, ואישור יישלח ללקוח לפי הבחירה.'
-                : 'ההצעה עדיין לא נחתמה: ההזמנה תיכנס ליומן, אך הודעת הסיכום תישלח רק אחרי שהלקוח יחתום בקישור.';
-            return `<div class="dlgmask" data-act="dlgNo"></div><div class="dlg" role="dialog"><h2>סימון ההזמנה כשולמה</h2>
-                <p class="dnote">פעולה זו רושמת תשלום מלא של <b>${money(d.remaining)}</b> ללא סליקה במערכת. ${when}</p>
+            const wait = Math.max(0, Math.ceil((d.until - Date.now()) / 1000));
+            const cal = d.signed ? '' : `<div class="dnote" style="margin-bottom:6px"><b>הכנסה ליומן:</b></div>
+                <label class="chk"><input type="radio" name="mpcal" data-mp="cal" value="now"${d.cal !== 'after' ? ' checked' : ''}> להכניס ליומן עכשיו</label>
+                <label class="chk"><input type="radio" name="mpcal" data-mp="cal" value="after"${d.cal === 'after' ? ' checked' : ''}> להכניס ליומן רק אחרי שהלקוח יחתום</label>`;
+            return `<div class="dlgmask" data-act="dlgNo"></div><div class="dlg" role="dialog"><h2><svg class="warn" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3 2 21h20L12 3z" fill="#f59e0b" stroke="#b45309" stroke-width="1.5" stroke-linejoin="round"/><path d="M12 10v5M12 17.8v.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg> סימון ההזמנה כשולמה</h2>
+                <p class="dnote">פעולה זו רושמת תשלום מלא של <b>${money(d.remaining)}</b> ללא סליקה במערכת. ${d.signed ? 'ההצעה חתומה: ההזמנה תיכנס ליומן ואישור יישלח ללקוח לפי הבחירה.' : 'ההצעה עדיין לא נחתמה: הודעת הסיכום תישלח רק אחרי שהלקוח יחתום בקישור.'}</p>
+                ${cal}
                 <textarea data-mp="note" placeholder="פרטי התשלום ואיך בוצע (חובה): למשל מזומן ביום..., העברה מס׳ אסמכתא...">${esc(d.note || '')}</textarea>
                 ${d.err ? `<div class="derr">${esc(d.err)}</div>` : ''}
                 <label class="chk"><input type="checkbox" data-mp="email"${d.email ? ' checked' : ''}> לשלוח ללקוח אישור במייל עם פרטי ההזמנה</label>
                 <label class="chk"><input type="checkbox" data-mp="wa"${d.wa ? ' checked' : ''}> לשלוח ללקוח אישור בוואטסאפ עם פרטי ההזמנה</label>
-                <div class="row"><button class="btn-p" data-act="dlgOk">כן, סמן כשולמה</button><button data-act="dlgNo">ביטול</button></div></div>`;
+                <div class="row"><button class="btn-p" id="mpOk" data-act="dlgOk"${wait ? ' disabled' : ''}>${wait ? `כן, סמן כשולמה (${wait})` : 'כן, סמן כשולמה'}</button><button data-act="dlgNo">ביטול</button></div></div>`;
         }
         const alert = d.kind === 'alert';
         return `<div class="dlgmask" data-act="${alert ? 'dlgOk' : 'dlgNo'}"></div><div class="dlg" role="dialog">

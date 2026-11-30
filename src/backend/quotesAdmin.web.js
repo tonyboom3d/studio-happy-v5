@@ -325,8 +325,9 @@ export const markQuotePaidManually = webMethod(Permissions.Admin, async (quoteId
     const signed = updated?.status === 'signed';
     const notifyEmail = input.notifyEmail === true;
     const notifyWhatsapp = input.notifyWhatsapp === true;
-    await writeQuoteLog(quoteId, 'manual_paid', { note, amount: remaining, stage, signed, notifyEmail, notifyWhatsapp }, actor);
-    await onQuotePaid(quoteId, row, { customer: { email: signed && notifyEmail, whatsapp: signed && notifyWhatsapp } });
+    const calendarNow = signed ? true : input.calendarNow !== false; // signed quotes always go to the calendar now
+    await writeQuoteLog(quoteId, 'manual_paid', { note, amount: remaining, stage, signed, notifyEmail, notifyWhatsapp, calendarNow }, actor);
+    await onQuotePaid(quoteId, row, { skipCalendar: !calendarNow, customer: { email: signed && notifyEmail, whatsapp: signed && notifyWhatsapp } });
     return { quote: await wixData.get('Quotes', quoteId, SA), signed };
     } catch (err) { return quoteError(err); }
 });

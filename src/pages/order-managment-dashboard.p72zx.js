@@ -22,6 +22,7 @@ import {
     reprintCheckinReceipts,
     setSketchUploadOverride,
     getTodayPickups,
+    updateSketchSize,
 } from 'backend/dashboardService.web.js';
 
 import {
@@ -550,6 +551,38 @@ async function handleDashboardAction(dashboardEl, detail) {
                 message: String(err?.message || err).startsWith('CONFLICT')
                     ? 'הסקיצה השתנתה על ידי מישהו אחר — הנתונים רועננו, נסו שוב.'
                     : `העלאת הסקיצה נכשלה: ${err?.message || err}`,
+
+                __ts: Date.now(),
+
+            }));
+
+        }
+
+        break;
+
+    case 'updateSketchSize':
+
+        try {
+
+            await updateSketchSize(payload.orderId, payload.sketchId, payload.size, payload.note, {
+
+                expectedUpdatedDate: payload.expectedUpdatedDate || null,
+
+            });
+
+        } catch (err) {
+
+            const message = String(err?.message || err);
+
+            dashboardEl.setAttribute('action-error', JSON.stringify({
+
+                type: 'updateSketchSize',
+
+                sketchId: payload.sketchId,
+
+                message: message.startsWith('CONFLICT')
+                    ? 'הסקיצה השתנתה על ידי מישהו אחר — הנתונים רועננו, נסו שוב.'
+                    : `עדכון גודל הסקיצה נכשל: ${message.replace(/^[A-Z_]+:/, '')}`,
 
                 __ts: Date.now(),
 

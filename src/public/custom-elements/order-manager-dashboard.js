@@ -427,6 +427,22 @@ var __wdTemplateHtml = `
             <div id="todayPickupsBody" class="p-5 flex flex-col gap-3 overflow-y-auto custom-scrollbar"></div>
         </div>
     </div>
+    <!-- Sketch size change modal (admin) -->
+    <div id="sketchSizeModal" class="modal fixed inset-0 z-[70] items-center justify-center p-4 bg-gray-900/60 backdrop-blur-sm">
+        <div class="bg-white rounded-xl shadow-2xl w-full max-w-sm modal-content">
+            <div class="px-5 py-3 border-b flex justify-between items-center">
+                <h3 class="font-bold text-gray-800">שינוי גודל סקיצה</h3>
+                <button onclick="closeModal('sketchSizeModal')" class="text-gray-400"><i class="ph ph-x"></i></button>
+            </div>
+            <div class="p-5 flex flex-col gap-3">
+                <p id="sketchSizeCurrent" class="text-xs text-gray-500"></p>
+                <label class="flex items-center gap-2 border border-gray-200 rounded-lg p-2.5 cursor-pointer text-sm"><input type="radio" name="sketchSizeChoice" value="60x60" onchange="refreshSketchSizeChoice()"><span dir="ltr">60x60</span></label>
+                <label class="flex items-center gap-2 border border-gray-200 rounded-lg p-2.5 cursor-pointer text-sm"><input type="radio" name="sketchSizeChoice" value="90x90" onchange="refreshSketchSizeChoice()"><span dir="ltr">90x90</span><span class="text-[11px] text-gray-500">(יסומן כשולם)</span></label>
+                <textarea id="sketchSizeNote" rows="2" maxlength="300" class="compact-input w-full bg-gray-50" placeholder="הערה (למשל: שולם דרך הביט)"></textarea>
+                <button id="saveSketchSizeBtn" onclick="saveSketchSize()" class="bg-primary hover:bg-primary-hover text-white font-medium py-2 rounded-lg disabled:opacity-40 disabled:cursor-not-allowed">שמור שינוי</button>
+            </div>
+        </div>
+    </div>
     <!-- Sketch upload window override modal -->
     <div id="sketchUnlockModal" class="modal fixed inset-0 z-[60] items-center justify-center p-4">
         <div class="bg-white rounded-xl shadow-2xl w-full max-w-sm modal-content">
@@ -4397,7 +4413,9 @@ function __wdInjectGlobalAssets() {
                                     <span class="text-xs font-bold text-gray-700 bg-gray-100 px-2 py-0.5 rounded">${sketchLabel}</span>
                                     ${childBadge}
                                     ${frameBadge}
-                                    <span class="text-[10px] font-bold px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded-md border border-indigo-100 shadow-sm ml-auto" dir="ltr">${s.size}</span>
+                                    ${(!isCancelled && !sketchCollected && hasDashboardPermission('manageOrdersSystem'))
+                                        ? `<button type="button" onclick="openSketchSizeModal('${o.id}', '${s.id}', event)" class="text-[10px] font-bold px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded-md border border-indigo-200 shadow-sm ml-auto hover:bg-indigo-100 flex items-center gap-1" dir="ltr" title="שינוי גודל הסקיצה (מנהל)">${s.size}<i class="ph ph-pencil-simple"></i></button>`
+                                        : `<span class="text-[10px] font-bold px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded-md border border-indigo-100 shadow-sm ml-auto" dir="ltr">${s.size}</span>`}
                                 </div>
                                 <div class="relative w-full aspect-square rounded-lg overflow-hidden group cursor-pointer border border-gray-200 shadow-sm z-10">
                                     ${imgHtml}
@@ -5551,6 +5569,45 @@ function __wdInjectGlobalAssets() {
             closeModal('sketchUnlockModal');
         }
 
+        // --- Admin: change a sketch's canvas size ---
+        let __wdSizeEdit = null; // { orderId, sketchId, current, expectedUpdatedDate }
+
+        function openSketchSizeModal(orderId, sketchId, event) {
+            if (event) event.stopPropagation();
+            if (!hasDashboardPermission('manageOrdersSystem')) {
+                alert('רק מנהל מערכת יכול לשנות גודל סקיצה.');
+                return;
+            }
+            const order = mockOrders.find(o => o.id === orderId);
+            const sketch = order && (order.sketches || []).find(s => s.id === sketchId);
+            if (!sketch) return;
+            __wdSizeEdit = { orderId, sketchId, current: sketch.size || '60x60', expectedUpdatedDate: sketch.updatedDate || null };
+            document.getElementById('sketchSizeCurrent').innerText = `גודל נוכחי: ${__wdSizeEdit.current}`;
+            document.querySelectorAll('input[name="sketchSizeChoice"]').forEach(r => { r.checked = false; });
+            document.getElementById('sketchSizeNote').value = '';
+            refreshSketchSizeChoice();
+            openModal('sketchSizeModal');
+        }
+
+        function refreshSketchSizeChoice() {
+            const picked = document.querySelector('input[name="sketchSizeChoice"]:checked');
+            const btn = document.getElementById('saveSketchSizeBtn');
+            if (btn) btn.disabled = !picked || !__wdSizeEdit || picked.value === __wdSizeEdit.current;
+        }
+
+        function saveSketchSize() {
+            const picked = document.querySelector('input[name="sketchSizeChoice"]:checked');
+            if (!picked || !__wdSizeEdit || picked.value === __wdSizeEdit.current) return;
+            const note = document.getElementById('sketchSizeNote').value.trim();
+            const { orderId, sketchId, current, expectedUpdatedDate } = __wdSizeEdit;
+            const sketch = (mockOrders.find(o => o.id === orderId)?.sketches || []).find(s => s.id === sketchId);
+            if (sketch) sketch.size = picked.value;
+            addLog(orderId, `גודל הסקיצה שונה מ-${current} ל-${picked.value}${note ? ` — הערה: ${note}` : ''}`);
+            dispatchDashboardAction('updateSketchSize', { orderId, sketchId, size: picked.value, note, expectedUpdatedDate });
+            closeModal('sketchSizeModal');
+            const order = mockOrders.find(o => o.id === orderId);
+            if (order) reopenOrderDetailRow(orderId, order.workshopId);
+        }
         function openNoteModal(orderId) {
             currentOrderId = orderId;
             const canEdit = hasDashboardPermission('editOrderNotes');
@@ -5978,6 +6035,9 @@ window.openWaModal = openWaModal;
 window.reprintCheckinReceipts = reprintCheckinReceipts;
 window.refreshDashboard = refreshDashboard;
 window.saveNote = saveNote;
+window.openSketchSizeModal = openSketchSizeModal;
+window.refreshSketchSizeChoice = refreshSketchSizeChoice;
+window.saveSketchSize = saveSketchSize;
 window.openSketchUnlockModal = openSketchUnlockModal;
 window.saveSketchUnlock = saveSketchUnlock;
 window.refreshSketchUnlockChoice = refreshSketchUnlockChoice;

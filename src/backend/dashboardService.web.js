@@ -2259,6 +2259,99 @@ export const updateSketchFrameType = webMethod(Permissions.SiteMember, async (or
     return { sketch: mapSketch(updated, participantsByOrderId[orderId], orderRecord) };
 });
 
+const SKETCH_SIZES = ['60x60', '90x90'];
+const SESSION_SKETCH_90_LIMIT = 5;
+
+/** Reserved 90x90 slots across every order in the same workshop session. */
+async function countSession90Reserved(sessionId, excludeSelectionId) {
+    if (!sessionId) return 0;
+    const orders = await wixData.query('WorkshopOrders').eq('sessionId', sessionId).limit(1000).find(SA);
+    const orderIds = (orders.items || []).map((o) => o._id);
+    if (!orderIds.length) return 0;
+    const sels = await wixData.query('SketchSelections').hasSome('orderId', orderIds).limit(1000).find(SA);
+    return (sels.items || []).filter((s) => s._id !== excludeSelectionId
+        && (s.canvasSize === '90x90' || s.requestedCanvasSize === '90x90')
+        && s.upgradePaymentStatus !== 'failed').length;
+}
+
+/**
+ * Admin-only manual size change (e.g. paid by Bit outside the site). A manual
+ * 90x90 is stored as a paid upgrade so the customer flow treats it as final;
+ * 60x60 clears any upgrade state so the customer can upgrade again later.
+ */
+export const updateSketchSize = webMethod(Permissions.SiteMember, async (orderId, sketchId, newSize, note, options) => {
+    await assertPermission('manageOrdersSystem');
+
+    if (!SKETCH_SIZES.includes(newSize)) throw new Error(`INVALID_SIZE:${newSize}`);
+    const cleanNote = String(note || '').trim().slice(0, 300);
+
+    const sel = await wixData.get('SketchSelections', sketchId, SA_CONSISTENT);
+    if (!sel) throw new Error('Sketch not found');
+
+    if (options?.expectedUpdatedDate && sel._updatedDate) {
+        if (new Date(options.expectedUpdatedDate).getTime() !== new Date(sel._updatedDate).getTime()) {
+            throw new Error('CONFLICT:Sketch was modified by someone else — please refresh.');
+        }
+    }
+
+    const order = await getItemWithRetry('WorkshopOrders', orderId, { callerLabel: 'updateSketchSize' });
+    if (!order) throw new Error('Order not found');
+    const collected = (order.pickupItems || []).some((item) => item.key === `sketch:${sketchId}` && item.state === 'collected');
+    if (collected) throw new Error('COLLECTED:הפריט נאסף ולא ניתן לשנות את הגודל.');
+
+    const oldSize = sel.canvasSize || '60x60';
+    if (oldSize === newSize && !(newSize === '90x90' && sel.upgradePaymentStatus !== 'paid')) {
+        throw new Error('NO_CHANGE:הסקיצה כבר בגודל שנבחר.');
+    }
+
+    let overCapacity = false;
+    if (newSize === '90x90') {
+        const reserved = await countSession90Reserved(order.sessionId, sel._id);
+        overCapacity = reserved >= SESSION_SKETCH_90_LIMIT;
+    }
+
+    const patch = newSize === '90x90'
+        ? {
+            canvasSize: '90x90',
+            requestedCanvasSize: null,
+            previousCanvasSize: '60x60',
+            upgradePaymentStatus: 'paid',
+            upgradePaymentRequestedAt: null,
+        }
+        : {
+            canvasSize: '60x60',
+            requestedCanvasSize: null,
+            previousCanvasSize: '60x60',
+            upgradePaymentStatus: null,
+            upgradePaymentId: null,
+            upgradePaymentRequestedAt: null,
+        };
+
+    const updated = await wixData.update('SketchSelections', {
+        ...sel,
+        ...patch,
+        sizeChangeNote: cleanNote || null,
+        sizeChangedAt: new Date(),
+    }, SA);
+
+    await logSketchOrderAction(
+        orderId,
+        sel,
+        `גודל הסקיצה שונה מ-${oldSize} ל-${newSize} על ידי מנהל${cleanNote ? ` — הערה: ${cleanNote}` : ''}${overCapacity ? ` (⚠ חריגה ממכסת ${SESSION_SKETCH_90_LIMIT} סקיצות 90x90 לסדנה)` : ''}`,
+        options?.user,
+    );
+
+    const [participantsByOrderId, orderRecord, productWixImageById] = await Promise.all([
+        loadParticipantsForOrders([orderId]),
+        getItemWithRetry('WorkshopOrders', orderId, { callerLabel: 'updateSketchSize.reload' }),
+        loadProductWixImagesById([updated.productId]),
+    ]);
+    return {
+        sketch: mapSketch(updated, participantsByOrderId[orderId], orderRecord, productWixImageById),
+        overCapacity,
+    };
+});
+
 export const updateOrderInternalNotes = webMethod(Permissions.SiteMember, async (orderId, text, options) => {
     await assertPermission('editOrderNotes');
 

@@ -272,7 +272,8 @@ function renderStaff(cal, ev) {
             </div>` : ''}
         </div>`;
     }).join('');
-    return `<div class="sc-note">השיבוץ חל על כל מפגשי "${esc(ev.name)}" ביום זה.</div>
+    const multiSession = (ev.type?.slots || []).length > 1;
+    return `${multiSession ? '<div class="sc-note">השיבוץ חל על מפגש זה בלבד — שאר המפגשים באותו יום לא מושפעים.</div>' : ''}
         ${rows || '<div class="sc-empty">אין עובדים משובצים</div>'}
         ${cal.picker ? renderPicker(cal, ev) : `<div><button type="button" class="sc-btn primary" data-action="cal-picker-open">+ הוספת עובד/ת</button></div>`}`;
 }

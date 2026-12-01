@@ -3,7 +3,7 @@
  * and the schedule calendar (per-type sessions/slots, staffing, capacity).
  */
 import { classifyShiftSlot } from 'backend/availabilityRules.js';
-import { typeFilledCount, requiredInstructorsFor, canonicalSessionKey } from 'backend/schedulingEngine.js';
+import { typeFilledCount, requiredInstructorsFor, canonicalSessionKey, employeesForSession } from 'backend/schedulingEngine.js';
 
 const EMPTY_COMP = { adults: 0, children: 0, pairs: 0, soloAdults: 0, extraChildren: 0, people: 0 };
 
@@ -35,6 +35,7 @@ function shapeType(board, dateKey, t) {
             required: requiredInstructorsFor(rule, comp),
             label: sortedSessions.length > 1 ? `מפגש ${idx + 1}` : '',
             capacity: cap ? { total: cap.total, open: cap.open } : null,
+            assignedEmployeeIds: employeesForSession(t, key),
         };
     });
     let fillRemaining = typeFilledCount(t);

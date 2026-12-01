@@ -19,6 +19,7 @@ import { PERMISSION_KEYS, PERMISSION_DEFAULTS, refId } from 'backend/staffRoles.
 import { getItemWithRetry } from 'backend/wixDataRetry.js';
 import { TUFTING_SERVICE_IDS, getSketchUploadWindowState } from 'backend/sketchEditingPolicy.js';
 import { toDateKey } from 'backend/availabilityRules.js';
+import { canonicalSessionKey } from 'backend/schedulingEngine.js';
 import { cancelRescheduleRequest as cancelRescheduleRequestCore } from 'backend/rescheduleService.web.js';
 import {
     listPendingRescheduleRequests,
@@ -1240,6 +1241,17 @@ function mapAddOnOrderForDashboard(row) {
  * Powers the order dashboard's "צוות מדריכים" column so employees assigned
  * to a workshop can see who else is assigned to it (managers see all).
  */
+/** Employee ids assigned to the session starting at `start` (rows without a session cover the whole day). */
+function shiftAssigneesForSession(assignmentsByKey, start, typeId) {
+    const dateKey = start ? toDateKey(new Date(start)) : null;
+    if (!dateKey) return [];
+    const sessionKey = canonicalSessionKey(start);
+    const ids = (assignmentsByKey[`${dateKey}|${typeId}`] || [])
+        .filter((a) => !a.sessionKey || a.sessionKey === sessionKey)
+        .map((a) => a.employeeId);
+    return [...new Set(ids)];
+}
+
 async function loadShiftInstructorsMap(startDate, endDate) {
     const fromKey = toDateKey(startDate);
     const toKey = toDateKey(endDate);
@@ -1265,7 +1277,7 @@ async function loadShiftInstructorsMap(startDate, endDate) {
         if (!a.dateKey || !a.workshopTypeId || !a.employeeId) continue;
         const key = `${a.dateKey}|${a.workshopTypeId}`;
         if (!assignmentsByKey[key]) assignmentsByKey[key] = [];
-        assignmentsByKey[key].push(a.employeeId);
+        assignmentsByKey[key].push({ employeeId: a.employeeId, sessionKey: canonicalSessionKey(a.sessionStart) });
         employeeIds.add(a.employeeId);
     }
 
@@ -1478,8 +1490,7 @@ export const getInitialDashboardData = webMethod(Permissions.SiteMember, async (
         const sessionId = session.id;
         sessionStaffMap[sessionId] = session.staffId || null;
         const { typeId, typeInfo } = resolveWorkshopType(typesMap, serviceIdToTypeId, session.serviceId);
-        const sessionDateKey = session.start ? toDateKey(session.start) : null;
-        const assignedEmployeeIds = (sessionDateKey && shiftAssignmentsByKey[`${sessionDateKey}|${typeId}`]) || [];
+        const assignedEmployeeIds = shiftAssigneesForSession(shiftAssignmentsByKey, session.start, typeId);
         sessionAssignedEmployeeMap[sessionId] = assignedEmployeeIds;
         const shiftInstructorNames = assignedEmployeeIds
             .map((id) => shiftEmployeeNameById[id])
@@ -2587,8 +2598,7 @@ function scopeRawOrdersForRole(rawOrders, ctx) {
     return rawOrders.filter((order) => {
         const typeId = serviceIdToTypeId[order.serviceId] || 'unknown';
         if (hasSketchSewingSkill && tuftingTypeIds.has(typeId)) return true;
-        const dateKey = order.workshopStart ? toDateKey(new Date(order.workshopStart)) : null;
-        const assignedIds = (dateKey && assignmentsByKey[`${dateKey}|${typeId}`]) || [];
+        const assignedIds = shiftAssigneesForSession(assignmentsByKey, order.workshopStart, typeId);
         return !!myEmployeeId && assignedIds.includes(myEmployeeId);
     });
 }

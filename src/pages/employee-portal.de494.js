@@ -414,14 +414,21 @@ async function handleCalendarAction(portalEl, type, payload) {
             await loadAndPushCalendar(portalEl, p.fromKey, p.toKey);
             return;
         case 'calendarAssign':
-            return runCalendarMutation(portalEl, type, p, () => manualAssign(p.dateKey, p.workshopTypeIds || [], p.employeeId, p.workType, { notify: p.notify !== false }));
+            return runCalendarMutation(portalEl, type, p, () => manualAssign(p.dateKey, p.workshopTypeIds || [], p.employeeId, p.workType, {
+                notify: p.notify !== false,
+                sessionStart: p.sessionStart,
+            }));
         case 'calendarRemove':
-            return runCalendarMutation(portalEl, type, p, () => cancelAssignment(p.dateKey, p.workshopTypeId, p.employeeId, p.disposition || 'restore', { notify: p.notify !== false }));
+            return runCalendarMutation(portalEl, type, p, () => cancelAssignment(p.dateKey, p.workshopTypeId, p.employeeId, p.disposition || 'restore', {
+                notify: p.notify !== false,
+                sessionStart: p.sessionStart,
+            }));
         case 'calendarSwap':
             return runCalendarMutation(portalEl, type, p, () => swapAssignment(p.dateKey, p.workshopTypeId, p.fromEmployeeId, p.toEmployeeId, {
                 notifyFrom: p.notify !== false,
                 notifyTo: p.notify !== false,
                 workType: p.workType,
+                sessionStart: p.sessionStart,
             }));
         case 'calendarUpdateHours':
             return runCalendarMutation(portalEl, type, p, () => adminUpdateShiftHours(p.submissionId, p.startTime, p.endTime));
@@ -1038,8 +1045,9 @@ async function handlePortalAction(portalEl, detail) {
                     notifyTo: payload?.notifyTo !== false,
                     fromDisposition: payload?.fromDisposition || 'restore',
                     workType: payload?.workType,
-                    taskType: payload?.taskType || null,
-                    shiftNote: payload?.shiftNote || '',
+                    taskType: payload?.taskType,
+                    shiftNote: payload?.shiftNote,
+                    sessionStart: payload?.sessionStart,
                 },
             );
             pushActionResult(portalEl, { type, ...result });

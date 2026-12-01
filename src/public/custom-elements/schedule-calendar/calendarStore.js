@@ -119,6 +119,11 @@ function slotRange(slot) {
     return { startMin: s.minutes, endMin };
 }
 
+/** Employees on one session; falls back to the type-wide list for payloads without per-slot staff. */
+function slotAssignedIds(t, slot) {
+    return Array.isArray(slot?.assignedEmployeeIds) ? slot.assignedEmployeeIds : (t.assignedEmployeeIds || []);
+}
+
 /** Flat list of workshop sessions for the given dates, honoring filters. */
 export function buildEvents(cal, keys, { applyFilters = true } = {}) {
     const { workshopIds, employeeIds, staff, people } = cal.filters;
@@ -127,13 +132,13 @@ export function buildEvents(cal, keys, { applyFilters = true } = {}) {
         const day = cal.cache.days[k];
         if (!day) continue;
         for (const t of (day.types || [])) {
-            const assignedIds = t.assignedEmployeeIds || [];
             if (applyFilters && workshopIds.length && !workshopIds.includes(t.typeId)) continue;
-            if (applyFilters && employeeIds.length && !assignedIds.some(id => employeeIds.includes(id))) continue;
-            if (applyFilters && staff === 'noStaff' && assignedIds.length) continue;
-            if (applyFilters && staff === 'withStaff' && !assignedIds.length) continue;
             const slots = t.slots?.length ? t.slots : [{ start: null, end: null, required: t.required, adults: t.adults, children: t.children, capacity: null }];
             for (const slot of slots) {
+                const assignedIds = slotAssignedIds(t, slot);
+                if (applyFilters && employeeIds.length && !assignedIds.some(id => employeeIds.includes(id))) continue;
+                if (applyFilters && staff === 'noStaff' && assignedIds.length) continue;
+                if (applyFilters && staff === 'withStaff' && !assignedIds.length) continue;
                 const r = slotRange(slot);
                 if (applyFilters && people) {
                     const booked = (slot.adults || 0) + (slot.children || 0) > 0;
@@ -190,6 +195,7 @@ function assignedSpan(cal, dateKey, employeeId) {
     for (const t of (cal.cache.days[dateKey]?.types || [])) {
         if (!(t.assignedEmployeeIds || []).includes(employeeId)) continue;
         for (const slot of (t.slots || [])) {
+            if (!slotAssignedIds(t, slot).includes(employeeId)) continue;
             const r = slotRange(slot);
             if (!r) continue;
             start = start === null ? r.startMin : Math.min(start, r.startMin);
@@ -217,7 +223,13 @@ export function coverageIssue(cal, dateKey, employeeId) {
 
 function addUnique(list, v) { if (!list.includes(v)) list.push(v); }
 
-function applyAssign(cal, dateKey, typeIds, employeeId, workType, opId) {
+/** Slots an op targets: the one matching `sessionStart`, or every slot when no session is given. */
+function targetSlots(t, sessionStart) {
+    const slots = t?.slots || [];
+    return sessionStart ? slots.filter(s => (s.start || '') === sessionStart) : slots;
+}
+
+function applyAssign(cal, dateKey, typeIds, employeeId, workType, opId, sessionStart) {
     const c = cal.cache;
     const day = c.days[dateKey];
     for (const typeId of typeIds) {
@@ -225,6 +237,10 @@ function applyAssign(cal, dateKey, typeIds, employeeId, workType, opId) {
         if (t) {
             t.assignedEmployeeIds = t.assignedEmployeeIds || [];
             addUnique(t.assignedEmployeeIds, employeeId);
+            for (const slot of targetSlots(t, sessionStart)) {
+                slot.assignedEmployeeIds = [...slotAssignedIds(t, slot)];
+                addUnique(slot.assignedEmployeeIds, employeeId);
+            }
         }
     }
     if (!c.subsByDate[dateKey]) c.subsByDate[dateKey] = [];
@@ -243,12 +259,19 @@ function applyAssign(cal, dateKey, typeIds, employeeId, workType, opId) {
     for (const id of typeIds) addUnique(sub.assignedTypeIds, id);
 }
 
-function applyRemove(cal, dateKey, typeId, employeeId, disposition) {
+function applyRemove(cal, dateKey, typeId, employeeId, disposition, sessionStart) {
     const c = cal.cache;
     const t = c.days[dateKey]?.types?.find(x => x.typeId === typeId);
-    if (t) t.assignedEmployeeIds = (t.assignedEmployeeIds || []).filter(id => id !== employeeId);
+    let stillOnType = false;
+    if (t) {
+        for (const slot of targetSlots(t, sessionStart)) {
+            slot.assignedEmployeeIds = slotAssignedIds(t, slot).filter(id => id !== employeeId);
+        }
+        stillOnType = (t.slots || []).some(slot => slotAssignedIds(t, slot).includes(employeeId));
+        if (!stillOnType) t.assignedEmployeeIds = (t.assignedEmployeeIds || []).filter(id => id !== employeeId);
+    }
     const sub = subFor(cal, dateKey, employeeId);
-    if (!sub) return;
+    if (!sub || stillOnType) return;
     sub.assignedTypeIds = (sub.assignedTypeIds || []).filter(id => id !== typeId);
     if (sub.assignedTypeIds.length) return;
     if (disposition === 'delete') {
@@ -270,14 +293,14 @@ export function applyOp(cal, op) {
     const st = cal.cache.settings;
     switch (op.kind) {
         case 'assign':
-            applyAssign(cal, dk, p.workshopTypeIds || [], p.employeeId, p.workType, op.id);
+            applyAssign(cal, dk, p.workshopTypeIds || [], p.employeeId, p.workType, op.id, p.sessionStart);
             break;
         case 'remove':
-            applyRemove(cal, dk, p.workshopTypeId, p.employeeId, p.disposition);
+            applyRemove(cal, dk, p.workshopTypeId, p.employeeId, p.disposition, p.sessionStart);
             break;
         case 'swap':
-            applyRemove(cal, dk, p.workshopTypeId, p.fromEmployeeId, 'restore');
-            applyAssign(cal, dk, [p.workshopTypeId], p.toEmployeeId, p.workType, op.id);
+            applyRemove(cal, dk, p.workshopTypeId, p.fromEmployeeId, 'restore', p.sessionStart);
+            applyAssign(cal, dk, [p.workshopTypeId], p.toEmployeeId, p.workType, op.id, p.sessionStart);
             break;
         case 'hours': {
             const sub = (cal.cache.subsByDate[dk] || []).find(s => s.id === p.submissionId);

@@ -613,10 +613,10 @@ export function handleCalendarClick(ce, action, target) {
             const workType = existing?.status === 'SCHEDULED' ? existing.workType : 'WORKSHOP';
             if (cal.picker.mode === 'swap') {
                 const fromId = cal.picker.fromId;
-                runOp(ce, 'swap', ev.dateKey, { workshopTypeId: ev.typeId, fromEmployeeId: fromId, toEmployeeId: toId, workType },
+                runOp(ce, 'swap', ev.dateKey, { workshopTypeId: ev.typeId, sessionStart: ev.start, fromEmployeeId: fromId, toEmployeeId: toId, workType },
                     'calendarSwap', `${empName(cal, toId)} החליף/ה את ${empName(cal, fromId)}`);
             } else {
-                runOp(ce, 'assign', ev.dateKey, { workshopTypeIds: [ev.typeId], employeeId: toId, workType },
+                runOp(ce, 'assign', ev.dateKey, { workshopTypeIds: [ev.typeId], sessionStart: ev.start, employeeId: toId, workType },
                     'calendarAssign', `${empName(cal, toId)} שובץ/ה ל${ev.name}`);
             }
             return true;
@@ -633,7 +633,7 @@ export function handleCalendarClick(ce, action, target) {
         case 'cal-remove': {
             const ev = currentEvent(cal);
             if (!ev) return true;
-            runOp(ce, 'remove', ev.dateKey, { workshopTypeId: ev.typeId, employeeId: ds.emp, disposition: ds.disposition === 'delete' ? 'delete' : 'restore' },
+            runOp(ce, 'remove', ev.dateKey, { workshopTypeId: ev.typeId, sessionStart: ev.start, employeeId: ds.emp, disposition: ds.disposition === 'delete' ? 'delete' : 'restore' },
                 'calendarRemove', `${empName(cal, ds.emp)} הוסר/ה מ${ev.name}`);
             return true;
         }

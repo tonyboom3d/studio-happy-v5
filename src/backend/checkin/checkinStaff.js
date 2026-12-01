@@ -8,6 +8,7 @@
  */
 import wixData from 'wix-data';
 import { toDateKey } from 'backend/availabilityRules.js';
+import { canonicalSessionKey } from 'backend/schedulingEngine.js';
 import { loadWorkshopTypes } from 'backend/studioUpsell/sessions.js';
 
 const SA = { suppressAuth: true };
@@ -44,7 +45,9 @@ export async function findAssignedStaffForOrder(order) {
         .find(SA)
         .catch(() => ({ items: [] }));
 
-    const employeeId = assignments.items?.[0]?.employeeId;
+    const sessionKey = canonicalSessionKey(order.workshopStart);
+    const employeeId = (assignments.items || [])
+        .find(a => !a.sessionStart || canonicalSessionKey(a.sessionStart) === sessionKey)?.employeeId;
     if (!employeeId) return null;
 
     const role = await wixData.get('Dashboard_Roles', employeeId, SA).catch(() => null);

@@ -49,6 +49,7 @@ import {
     loadSettings as loadEngineSettings,
     loadWorkshopTypeMap,
     runScheduling,
+    isAssignedToSession,
     OFFER_KIND,
     OFFER_STATUS,
 } from 'backend/schedulingEngine.js';
@@ -361,8 +362,11 @@ function hmRangesOverlap(aStart, aEnd, bStart, bEnd) {
     return as < b2 && bs < a2;
 }
 
-function typeSessionRanges(t) {
-    return [...(t?.sessions || [])].sort().map(start => ({
+/** With `employeeId`, only the sessions that employee is assigned to. */
+function typeSessionRanges(t, employeeId = null) {
+    return [...(t?.sessions || [])].sort()
+        .filter(start => !employeeId || isAssignedToSession(t, employeeId, start))
+        .map(start => ({
         start,
         end: t.sessionEnds?.[start] || null,
         startHm: isoToHm(start),
@@ -383,7 +387,7 @@ function filterAssignedWorkshopDetails(details, board, serviceIdToTypeId, employ
     return (details || [])
         .filter(w => {
             const typeId = serviceIdToTypeId[w.serviceId];
-            return !!(typeId && board.days[w.date]?.types?.[typeId]?.assignedEmployeeIds?.includes(employeeId));
+            return !!typeId && isAssignedToSession(board.days[w.date]?.types?.[typeId], employeeId, w.workshopStart);
         })
         .map(({ serviceId, ...rest }) => rest);
 }
@@ -504,12 +508,15 @@ export const getMyPortalData = webMethod(Permissions.Anyone, async () => {
             state: personalDayState(day, mySkills),
             // Only workshops this employee is assigned to — other same-day
             // sessions stay hidden so the calendar cannot leak the schedule.
-            workshops: assignedTypes.map(t => ({
-                id: t.typeId,
-                name: t.name,
-                times: [...t.sessions].sort(),
-                timeRanges: typeSessionRanges(t).map(({ start, end }) => ({ start, end })),
-            })),
+            workshops: assignedTypes.map(t => {
+                const ranges = typeSessionRanges(t, roleRow._id);
+                return {
+                    id: t.typeId,
+                    name: t.name,
+                    times: ranges.map(r => r.start),
+                    timeRanges: ranges.map(({ start, end }) => ({ start, end })),
+                };
+            }),
         };
     }
 
@@ -532,7 +539,7 @@ export const getMyPortalData = webMethod(Permissions.Anyone, async () => {
             if (t?.assignedEmployeeIds?.includes(roleRow._id)) return false;
             const callRanges = typeSessionRanges(t);
             const assignedRanges = assignedTypesForEmployee(board.days[dateKey], roleRow._id)
-                .flatMap(type => typeSessionRanges(type));
+                .flatMap(type => typeSessionRanges(type, roleRow._id));
             if (assignedRanges.length) {
                 if (!callRanges.length || rangesOverlapAny(assignedRanges, callRanges)) return false;
                 return true;

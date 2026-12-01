@@ -495,6 +495,9 @@ export async function buildBoard(fromKey, toKey, { consistent = false, includeOf
                 paidAdults: 0, paidChildren: 0, paidPairs: 0, paidSoloAdults: 0, paidExtraChildren: 0, paidPeople: 0,
                 activeCount: 0, standbyQueue: [],
                 assignedCount: 0, assignedEmployeeIds: [],
+                // ShiftAssignments without `sessionStart` cover every session of the type that day.
+                allSessionEmployeeIds: [],
+                sessionEmployeeIds: {}, // canonical startIso -> employee ids assigned to that session only
                 sessions: [], // distinct workshopStart ISO timestamps that day (calendar display)
                 sessionEnds: {}, // startIso -> endIso, resolved from Bookings availability where known
                 sessionComps: {}, // startIso -> per-session participant composition (for split occupancy UI)
@@ -591,8 +594,19 @@ export async function buildBoard(fromKey, toKey, { consistent = false, includeOf
         const dateKey = a.dateKey || toDateKey(a.date);
         if (!dateKey || dateKey < fromKey || dateKey > toKey || !a.workshopTypeId) continue;
         const t = dayType(dateKey, a.workshopTypeId);
-        t.assignedCount++;
-        if (a.employeeId) t.assignedEmployeeIds.push(a.employeeId);
+        if (!a.employeeId) { t.assignedCount++; continue; }
+        // One employee may hold several per-session rows of the same type — count them once.
+        if (!t.assignedEmployeeIds.includes(a.employeeId)) {
+            t.assignedEmployeeIds.push(a.employeeId);
+            t.assignedCount++;
+        }
+        const sessionKey = canonicalSessionKey(a.sessionStart);
+        if (!sessionKey) {
+            if (!t.allSessionEmployeeIds.includes(a.employeeId)) t.allSessionEmployeeIds.push(a.employeeId);
+        } else {
+            if (!t.sessionEmployeeIds[sessionKey]) t.sessionEmployeeIds[sessionKey] = [];
+            if (!t.sessionEmployeeIds[sessionKey].includes(a.employeeId)) t.sessionEmployeeIds[sessionKey].push(a.employeeId);
+        }
     }
 
     for (const s of submissions) {
@@ -615,6 +629,21 @@ export async function buildBoard(fromKey, toKey, { consistent = false, includeOf
     }
 
     return { days, skillsByRoleId, rolesById, typesById, rules, offers };
+}
+
+/** Employees covering one session of a board type (all-session rows + rows for that session). */
+export function employeesForSession(t, sessionStart) {
+    if (!t) return [];
+    const key = canonicalSessionKey(sessionStart);
+    if (!key) return [...(t.assignedEmployeeIds || [])];
+    return [...new Set([...(t.allSessionEmployeeIds || []), ...(t.sessionEmployeeIds?.[key] || [])])];
+}
+
+/** Without a session, true when the employee holds any assignment for the type that day. */
+export function isAssignedToSession(t, employeeId, sessionStart) {
+    if (!t || !employeeId) return false;
+    if (!canonicalSessionKey(sessionStart)) return (t.assignedEmployeeIds || []).includes(employeeId);
+    return employeesForSession(t, sessionStart).includes(employeeId);
 }
 
 /** True when at least one paying/active customer exists for this workshop type on this day. */
@@ -846,6 +875,7 @@ export async function runScheduling(fromKey, toKey, { batchNotify = false } = {}
                 }
                 t.assignedCount++;
                 t.assignedEmployeeIds.push(sub.employeeId);
+                t.allSessionEmployeeIds.push(sub.employeeId);
                 if (t.activeCount > 0) t.activeCount--;
                 shortage--;
                 report.assigned++;
@@ -964,6 +994,7 @@ export async function runSchedulingForEmployees(fromKey, toKey, employeeIds) {
                     }
                     t.assignedCount++;
                     t.assignedEmployeeIds.push(sub.employeeId);
+                    t.allSessionEmployeeIds.push(sub.employeeId);
                     rep.shifts.push({ dateKey, workshopTypeId: t.typeId, workshopName: t.name, status: 'ASSIGNED' });
 
                     const role = board.rolesById[sub.employeeId];
@@ -1104,6 +1135,7 @@ export async function processBookingPaid(order) {
             }
             t.assignedCount++;
             t.assignedEmployeeIds.push(sub.employeeId);
+            t.allSessionEmployeeIds.push(sub.employeeId);
             shortage--;
             report.assigned++;
             const role = board.rolesById[sub.employeeId];

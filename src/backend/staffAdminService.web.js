@@ -46,6 +46,7 @@ import {
     typeFilledCount,
     requiredInstructorsFor,
     canonicalSessionKey,
+    isAssignedToSession,
     loadSettings,
     loadRulesByTypeId,
     loadWorkshopTypeMap,
@@ -1415,8 +1416,8 @@ export const sendAvailabilityNudge = webMethod(Permissions.SiteMember, async (ro
  */
 async function _manualAssignCore(role, dateKey, workshopTypeIds, employeeId, workType, opts = {}) {
     const notify = opts.notify !== false;
-    const taskType = normalizeTaskType(opts.taskType);
-    const shiftNote = String(opts.shiftNote || '').trim();
+    let taskType = normalizeTaskType(opts.taskType);
+    let shiftNote = String(opts.shiftNote || '').trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey || '') || !employeeId) {
         throw new Error('BAD_REQUEST: חסרים פרטים לשיבוץ.');
     }
@@ -1434,11 +1435,15 @@ async function _manualAssignCore(role, dateKey, workshopTypeIds, employeeId, wor
         throw new Error(`CONFLICT: לא ניתן לשבץ את ${target.displayName || 'העובד/ת'} בתאריך זה — יש לו/ה חופשה מאושרת ביום זה.`);
     }
 
+    // A session only scopes single-workshop assigns (the calendar's per-session picker).
+    const sessionStart = typeIds.length === 1 ? canonicalSessionKey(opts.sessionStart) : null;
     const board = await buildBoard(dateKey, dateKey, { consistent: true });
-    const alreadyAssigned = typeIds.filter(id => board.days[dateKey]?.types?.[id]?.assignedEmployeeIds.includes(employeeId));
+    const alreadyAssigned = typeIds.filter(id => isAssignedToSession(board.days[dateKey]?.types?.[id], employeeId, sessionStart));
     const toAssign = typeIds.filter(id => !alreadyAssigned.includes(id));
     if (typeIds.length && !toAssign.length) {
-        throw new Error('CONFLICT: העובד/ת כבר משובץ/ת לכל הסדנאות שנבחרו ביום זה.');
+        throw new Error(sessionStart
+            ? 'CONFLICT: העובד/ת כבר משובץ/ת למפגש זה.'
+            : 'CONFLICT: העובד/ת כבר משובץ/ת לכל הסדנאות שנבחרו ביום זה.');
     }
 
     const settings = await loadSettings();
@@ -1449,6 +1454,9 @@ async function _manualAssignCore(role, dateKey, workshopTypeIds, employeeId, wor
         .limit(1).find(SA).catch(() => ({ items: [] }));
 
     let submission = existing.items?.[0] || null;
+    // The submission is shared by every shift that day — callers that don't send these keep the current values.
+    if (submission && opts.taskType === undefined) taskType = normalizeTaskType(submission.taskType);
+    if (submission && opts.shiftNote === undefined) shiftNote = String(submission.shiftNote || '').trim();
     const needsUpdate = submission && (
         submission.status !== SUBMISSION_STATUS.SCHEDULED ||
         normalizeWorkType(submission.workType) !== normalizedWorkType ||
@@ -1499,6 +1507,7 @@ async function _manualAssignCore(role, dateKey, workshopTypeIds, employeeId, wor
             workType: normalizedWorkType,
             taskType,
             shiftNote,
+            sessionStart,
         }, SA);
     }
 
@@ -1558,12 +1567,35 @@ async function _cancelAssignmentCore(role, dateKey, workshopTypeId, employeeId, 
         .eq('employeeId', employeeId)
         .ne('status', ASSIGNMENT_STATUS.CANCELLED)
         .limit(10).find(SA).catch(() => ({ items: [] }));
-    if (!result.items?.length) throw new Error('NOT_FOUND: השיבוץ לא נמצא.');
+    const sessionStart = canonicalSessionKey(opts.sessionStart);
+    const rows = (result.items || []).filter(a => {
+        const rowKey = canonicalSessionKey(a.sessionStart);
+        return !sessionStart || !rowKey || rowKey === sessionStart;
+    });
+    if (!rows.length) throw new Error('NOT_FOUND: השיבוץ לא נמצא.');
+
+    // An all-sessions row losing one session is split so the employee keeps the others.
+    let otherSessions = [];
+    if (sessionStart && rows.some(a => !canonicalSessionKey(a.sessionStart))) {
+        const board = await buildBoard(dateKey, dateKey, { consistent: true });
+        const ownSessions = new Set(result.items.map(a => canonicalSessionKey(a.sessionStart)).filter(Boolean));
+        otherSessions = (board.days[dateKey]?.types?.[workshopTypeId]?.sessions || [])
+            .filter(s => s !== sessionStart && !ownSessions.has(s));
+    }
 
     const submissionIds = new Set();
-    for (const a of result.items) {
+    for (const a of rows) {
         await wixData.update('ShiftAssignments', { ...a, status: ASSIGNMENT_STATUS.CANCELLED }, SA);
         if (a.submissionId) submissionIds.add(a.submissionId);
+        if (!sessionStart || canonicalSessionKey(a.sessionStart)) continue;
+        const { _id, _createdDate, _updatedDate, _owner, confirmToken, confirmStage, confirmSentAt, ...base } = a;
+        for (const s of otherSessions) {
+            await wixData.insert('ShiftAssignments', {
+                ...base,
+                sessionStart: s,
+                confirmationState: a.confirmationState === 'CONFIRMED' ? 'CONFIRMED' : 'NONE',
+            }, SA);
+        }
     }
 
     for (const subId of submissionIds) {
@@ -1658,11 +1690,12 @@ async function _swapAssignmentCore(role, dateKey, workshopTypeId, fromEmployeeId
         return { ok: false, blocked: true, reason: `לא ניתן לשבץ את ${toTarget.displayName || 'העובד/ת'} בתאריך זה — יש לו/ה חופשה מאושרת ביום זה.` };
     }
 
+    const sessionStart = canonicalSessionKey(opts.sessionStart);
     const board = await buildBoard(dateKey, dateKey, { consistent: true });
     const type = board.days[dateKey]?.types?.[workshopTypeId];
 
     // Exact same slot/workshop: block until the candidate's status is changed off משובץ.
-    if (type?.assignedEmployeeIds?.includes(toEmployeeId)) {
+    if (isAssignedToSession(type, toEmployeeId, sessionStart)) {
         return {
             ok: false,
             blocked: true,
@@ -1681,12 +1714,17 @@ async function _swapAssignmentCore(role, dateKey, workshopTypeId, fromEmployeeId
         warning = `${toTarget.displayName || 'העובד/ת'} משובץ/ת גם למשמרת/סדנה אחרת ביום זה.`;
     }
 
-    const workType = normalizeWorkType(opts.workType);
-    const cancelResult = await _cancelAssignmentCore(role, dateKey, workshopTypeId, fromEmployeeId, opts.fromDisposition || 'restore', { notify: opts.notifyFrom !== false });
+    const workType = normalizeWorkType(opts.workType
+        ?? (existingToSub?.status === SUBMISSION_STATUS.SCHEDULED ? existingToSub.workType : undefined));
+    const cancelResult = await _cancelAssignmentCore(role, dateKey, workshopTypeId, fromEmployeeId, opts.fromDisposition || 'restore', {
+        notify: opts.notifyFrom !== false,
+        sessionStart,
+    });
     const assignResult = await _manualAssignCore(role, dateKey, [workshopTypeId], toEmployeeId, workType, {
         notify: opts.notifyTo !== false,
         taskType: opts.taskType,
         shiftNote: opts.shiftNote,
+        sessionStart,
     });
 
     // console.log(`[staffAdminService] swapAssignment: ${fromEmployeeId} → ${toEmployeeId} @ ${dateKey}/${workshopTypeId} by ${role._id}`);
@@ -1738,13 +1776,13 @@ function batchActionDedupeKey(type, payload) {
     const p = payload || {};
     if (type === 'adminManualAssign') {
         const ids = (Array.isArray(p.workshopTypeIds) ? p.workshopTypeIds : []).slice().sort().join(',');
-        return `assign:${p.dateKey}:${p.employeeId}:${ids}`;
+        return `assign:${p.dateKey}:${p.employeeId}:${ids}:${p.sessionStart || ''}`;
     }
     if (type === 'adminCancelAssignment') {
-        return `cancel:${p.dateKey}:${p.workshopTypeId || ''}:${p.employeeId}:${p.disposition || 'restore'}`;
+        return `cancel:${p.dateKey}:${p.workshopTypeId || ''}:${p.sessionStart || ''}:${p.employeeId}:${p.disposition || 'restore'}`;
     }
     if (type === 'adminSwapAssignment') {
-        return `swap:${p.dateKey}:${p.workshopTypeId}:${p.fromEmployeeId}:${p.toEmployeeId}`;
+        return `swap:${p.dateKey}:${p.workshopTypeId}:${p.sessionStart || ''}:${p.fromEmployeeId}:${p.toEmployeeId}`;
     }
     return `${type}:${JSON.stringify(p)}`;
 }
@@ -1793,17 +1831,22 @@ export const applyScheduleBatch = webMethod(Permissions.SiteMember, async (actio
                     notify,
                     taskType: payload.taskType,
                     shiftNote: payload.shiftNote,
+                    sessionStart: payload.sessionStart,
                 });
                 affectedDates.add(payload.dateKey);
                 results.push({ index: i, ok: true, ...r });
             } else if (type === 'adminCancelAssignment') {
-                const r = await _cancelAssignmentCore(role, payload.dateKey, payload.workshopTypeId, payload.employeeId, payload.disposition, { notify });
+                const r = await _cancelAssignmentCore(role, payload.dateKey, payload.workshopTypeId, payload.employeeId, payload.disposition, {
+                    notify,
+                    sessionStart: payload.sessionStart,
+                });
                 affectedDates.add(payload.dateKey);
                 results.push({ index: i, ok: true, ...r });
             } else if (type === 'adminSwapAssignment') {
                 const r = await _swapAssignmentCore(role, payload.dateKey, payload.workshopTypeId, payload.fromEmployeeId, payload.toEmployeeId, {
                     notifyFrom: notify,
                     notifyTo: notify,
+                    sessionStart: payload.sessionStart,
                 });
                 affectedDates.add(payload.dateKey);
                 if (!r.ok) {

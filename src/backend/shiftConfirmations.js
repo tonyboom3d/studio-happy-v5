@@ -250,7 +250,8 @@ export async function processConfirmations(now = new Date()) {
 
     for (const a of assignments) {
         const dateKey = a.dateKey || toDateKey(a.date);
-        const workshopStart = starts[`${dateKey}|${a.workshopTypeId}`]
+        const workshopStart = (a.sessionStart && new Date(a.sessionStart))
+            || starts[`${dateKey}|${a.workshopTypeId}`]
             || new Date(`${dateKey}T10:00:00+03:00`); // fallback: assume morning workshop
         const hoursUntil = (workshopStart.getTime() - now.getTime()) / 3600000;
         if (hoursUntil <= 0) continue;
@@ -320,7 +321,7 @@ export async function getShiftDetailsByToken(token) {
     const role = roles.find(r => r._id === a.employeeId) || null;
     const dateKey = a.dateKey || toDateKey(a.date);
     const starts = await loadWorkshopStarts(dateKey, dateKey);
-    const workshopStart = starts[`${dateKey}|${a.workshopTypeId}`] || null;
+    const workshopStart = (a.sessionStart && new Date(a.sessionStart)) || starts[`${dateKey}|${a.workshopTypeId}`] || null;
 
     return {
         employeeName: role?.displayName || 'עובד/ת',
@@ -372,7 +373,11 @@ async function applyConfirmationResponse(a, accept, notes, { notifyManagers = tr
     }, SA);
     if (a.submissionId) {
         const sub = await wixData.get('AvailabilitySubmissions', a.submissionId, SA).catch(() => null);
-        if (sub && sub.status === SUBMISSION_STATUS.SCHEDULED) {
+        const stillAssigned = await wixData.query('ShiftAssignments')
+            .eq('submissionId', a.submissionId)
+            .ne('status', ASSIGNMENT_STATUS.CANCELLED)
+            .limit(1).find(SAC).catch(() => ({ items: [] }));
+        if (sub && sub.status === SUBMISSION_STATUS.SCHEDULED && !stillAssigned.items?.length) {
             await wixData.update('AvailabilitySubmissions', { ...sub, status: SUBMISSION_STATUS.SUBMITTED }, SA);
         }
     }

@@ -337,9 +337,8 @@ async function executeSwap(swap) {
         const result = await wixData.query('ShiftAssignments')
             .eq('submissionId', submission._id)
             .ne('status', 'CANCELLED')
-            .limit(1).find(SAC).catch(() => ({ items: [] }));
-        const a = result.items?.[0];
-        if (a) {
+            .limit(20).find(SAC).catch(() => ({ items: [] }));
+        for (const a of (result.items || [])) {
             await wixData.update('ShiftAssignments', { ...a, employeeId: target._id, source: 'MANUAL' }, SA);
         }
     }

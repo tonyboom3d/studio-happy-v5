@@ -985,7 +985,16 @@ export const createEmployee = webMethod(Permissions.SiteMember, async (input) =>
 
     let saved;
     try {
-        saved = await wixData.insert('Dashboard_Roles', row, SA);
+        // onStaffMemberCreated may already have inserted a default row for this staff: reuse it.
+        const pre = await wixData.query('Dashboard_Roles').eq('connectedStaff', staff._id).find(SA);
+        saved = pre.items?.length
+            ? await wixData.update('Dashboard_Roles', mergeRoleRowForUpdate(pre.items[0], row), SA)
+            : await wixData.insert('Dashboard_Roles', row, SA);
+        // Event may have inserted between the check and the insert: drop duplicates.
+        const post = await wixData.query('Dashboard_Roles').eq('connectedStaff', staff._id).find(SA);
+        for (const dup of (post.items || [])) {
+            if (dup._id !== saved._id) await wixData.remove('Dashboard_Roles', dup._id, SA).catch(() => {});
+        }
     } catch (err) {
         await deleteBookingsStaff(staff._id);
         throw new Error(`SAVE_FAILED: שמירת העובד/ת ב-CMS נכשלה (${err?.message || err}).`);

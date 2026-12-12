@@ -53,6 +53,11 @@ const EMPLOYEE_TEMPLATE_SEEDS = {
 תזכורת מסטודיו האפי: נותרו {{daysUntilDeadline}} ימים להגשת זמינות לשבועיים {{periodStart}}–{{periodEnd}}.
 הוגשו {{quotaSubmitted}} מתוך {{quotaRequired}} משמרות נדרשות.
 להגשה: {{portalLink}}`,
+    employee_weekend_requirement_reminder: `היי {{displayName}} 👋
+תזכורת מסטודיו האפי: נותרו {{daysUntilDeadline}} ימים לדדליין ההגשה.
+טרם הושלמה דרישת סופ"ש — {{weekendSummary}}.
+עד להשלמתה לא ניתן להגיש משמרות בימים א׳–ה׳.
+להגשה: {{portalLink}}`,
     employee_preworkshop_confirm: `{{prefix}}היי {{displayName}} 👋
 יש לך משמרת בסדנת {{workshopName}} בתאריך {{date}}{{timeSuffix}}.
 נא לאשר הגעה (או לעדכן שלא) בקישור:

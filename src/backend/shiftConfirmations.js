@@ -17,6 +17,7 @@ import {
     toDateKey,
     getPeriodForDate,
     evaluatePeriodQuota,
+    evaluateWeekendGate,
 } from 'backend/availabilityRules.js';
 import {
     ASSIGNMENT_STATUS,
@@ -122,9 +123,16 @@ export async function processDeadlineReminders(now = new Date()) {
 
     const settings = await loadSettings();
     const roles = (await loadActiveRoles()).filter(r => getRolePermissionValue(r, 'submitAvailability'));
+    // Whole month (+6d each side so straddling Sun–Sat weeks count fully): the
+    // weekly quota needs boundary weeks, the Fri/Sat minimum is per month.
+    const monthKey = period.start.slice(0, 7);
+    const [my, mm] = monthKey.split('-').map(Number);
+    const padDay = (y, m, d) => new Date(Date.UTC(y, m - 1, d)).toISOString().slice(0, 10);
+    const rangeFrom = padDay(my, mm, 1 - 6);
+    const rangeTo = padDay(my, mm + 1, 6); // day 6 of next month = last day + 6
     const subsResult = await wixData.query('AvailabilitySubmissions')
-        .ge('date', new Date(`${period.start}T00:00:00Z`))
-        .le('date', new Date(`${period.end}T23:59:59Z`))
+        .ge('date', new Date(`${rangeFrom}T00:00:00Z`))
+        .le('date', new Date(`${rangeTo}T23:59:59Z`))
         .ne('status', SUBMISSION_STATUS.REJECTED)
         .limit(1000).find(SA).catch(() => ({ items: [] }));
     const subsByEmployee = {};
@@ -132,29 +140,54 @@ export async function processDeadlineReminders(now = new Date()) {
         if (!subsByEmployee[s.employeeId]) subsByEmployee[s.employeeId] = [];
         subsByEmployee[s.employeeId].push({ status: s.status, dateKey: toDateKey(s.date), startTime: s.startTime });
     }
-    const vacationsByEmployee = await loadVacationsOverlappingRangeByEmployee(period.start, period.end);
+    const vacationsByEmployee = await loadVacationsOverlappingRangeByEmployee(rangeFrom, rangeTo);
 
     let sent = 0;
     for (const role of roles) {
-        const quota = evaluatePeriodQuota(role, settings, period, subsByEmployee[role._id] || [], vacationsByEmployee[role._id]);
-        if (quota.met || !role.phone) continue;
-        await enqueueNotification({
-            actionKey: 'employee_availability_deadline_reminder',
-            recipientId: role._id,
-            recipientPhone: role.phone,
-            priority: PRIORITY.LOW,
-            entityKey: `deadline-reminder:${period.start}:${daysUntilDeadline}:${role._id}`,
-            vars: {
-                displayName: role.displayName || '',
-                daysUntilDeadline,
-                periodStart: period.start,
-                periodEnd: period.end,
-                quotaSubmitted: quota.submitted,
-                quotaRequired: quota.required,
-                portalLink: PORTAL_URL,
-            },
-        }).catch(err => console.error('[shiftConfirmations] reminder failed:', err?.message || err));
-        sent++;
+        if (!role.phone) continue;
+        const subs = subsByEmployee[role._id] || [];
+        const vacations = vacationsByEmployee[role._id];
+        const quota = evaluatePeriodQuota(role, settings, period, subs, vacations);
+        if (!quota.met) {
+            await enqueueNotification({
+                actionKey: 'employee_availability_deadline_reminder',
+                recipientId: role._id,
+                recipientPhone: role.phone,
+                priority: PRIORITY.LOW,
+                entityKey: `deadline-reminder:${period.start}:${daysUntilDeadline}:${role._id}`,
+                vars: {
+                    displayName: role.displayName || '',
+                    daysUntilDeadline,
+                    periodStart: period.start,
+                    periodEnd: period.end,
+                    quotaSubmitted: quota.submitted,
+                    quotaRequired: quota.required,
+                    portalLink: PORTAL_URL,
+                },
+            }).catch(err => console.error('[shiftConfirmations] reminder failed:', err?.message || err));
+            sent++;
+        }
+
+        const gate = evaluateWeekendGate(role, settings, monthKey, subs, vacations, now);
+        if (!gate.met) {
+            const missing = [];
+            if (gate.fridays.missing) missing.push(`ימי שישי ${gate.fridays.missing}`);
+            if (gate.saturdays.missing) missing.push(`ימי שבת ${gate.saturdays.missing}`);
+            await enqueueNotification({
+                actionKey: 'employee_weekend_requirement_reminder',
+                recipientId: role._id,
+                recipientPhone: role.phone,
+                priority: PRIORITY.LOW,
+                entityKey: `weekend-reminder:${monthKey}:${daysUntilDeadline}:${role._id}`,
+                vars: {
+                    displayName: role.displayName || '',
+                    daysUntilDeadline,
+                    weekendSummary: `חסרים ל-${mm}/${my}: ${missing.join(', ')}`,
+                    portalLink: PORTAL_URL,
+                },
+            }).catch(err => console.error('[shiftConfirmations] weekend reminder failed:', err?.message || err));
+            sent++;
+        }
     }
     await flushOutbox({ force: true }).catch(err => console.error('[shiftConfirmations] flushOutbox failed:', err?.message || err));
     // console.log(`[shiftConfirmations] processDeadlineReminders: window=${period.start}..${period.end} sent=${sent}`);

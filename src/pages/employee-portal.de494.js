@@ -417,6 +417,7 @@ async function handleCalendarAction(portalEl, type, payload) {
             return runCalendarMutation(portalEl, type, p, () => manualAssign(p.dateKey, p.workshopTypeIds || [], p.employeeId, p.workType, {
                 notify: p.notify !== false,
                 sessionStart: p.sessionStart,
+                submissionId: p.submissionId,
             }));
         case 'calendarRemove':
             return runCalendarMutation(portalEl, type, p, () => cancelAssignment(p.dateKey, p.workshopTypeId, p.employeeId, p.disposition || 'restore', {
@@ -429,6 +430,7 @@ async function handleCalendarAction(portalEl, type, payload) {
                 notifyTo: p.notify !== false,
                 workType: p.workType,
                 sessionStart: p.sessionStart,
+                submissionId: p.submissionId,
             }));
         case 'calendarUpdateHours':
             return runCalendarMutation(portalEl, type, p, () => adminUpdateShiftHours(p.submissionId, p.startTime, p.endTime));

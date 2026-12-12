@@ -1,5 +1,6 @@
 /** Schedule-calendar state: per-date cache, derived events, optimistic ops with rollback. */
 import { ilParts, hmToMin, minToHm, rangeKeys, todayKeyIL } from './calendarLayout.js';
+import { passesSubmittedFilter } from './calendarAvailability.js';
 
 const EMPTY_SETTINGS = () => ({
     defaultShiftStart: '', defaultShiftEnd: '',
@@ -13,7 +14,10 @@ export function calState(ce) {
             view: 'week',
             anchor: today,
             miniMonth: today.slice(0, 7),
-            filters: { workshopIds: [], employeeIds: [], staff: '', people: '', showUnattached: false, showVacations: false },
+            filters: { workshopIds: [], employeeIds: [], staff: '', people: '', submitted: '', showUnattached: false, showVacations: false, showAvailability: false },
+            pickerFilter: '',        // '' | 'submitted' | 'notSubmitted'
+            dayFilter: '',           // same, for the day drawer roster
+            slotMenu: null,          // submissionId whose assign menu is open (day drawer)
             openGroups: {},
             msOpen: null,
             cache: { days: {}, subsByDate: {}, loaded: {}, employees: [], workshopTypes: [], vacations: [], settings: EMPTY_SETTINGS(), permissions: {}, ready: false },
@@ -98,8 +102,10 @@ export function empById(cal) {
     return Object.fromEntries(cal.cache.employees.map(e => [e.id, e]));
 }
 
+/** The employee's row that day; the scheduled one when there are several slots. */
 export function subFor(cal, dateKey, employeeId) {
-    return (cal.cache.subsByDate[dateKey] || []).find(s => s.employeeId === employeeId) || null;
+    const rows = (cal.cache.subsByDate[dateKey] || []).filter(s => s.employeeId === employeeId);
+    return rows.find(s => s.status === 'SCHEDULED') || rows[0] || null;
 }
 
 export function onVacation(cal, employeeId, dateKey) {
@@ -126,7 +132,9 @@ function slotAssignedIds(t, slot) {
 
 /** Flat list of workshop sessions for the given dates, honoring filters. */
 export function buildEvents(cal, keys, { applyFilters = true } = {}) {
-    const { workshopIds, employeeIds, staff, people } = cal.filters;
+    const { workshopIds, employeeIds, staff, people, submitted } = cal.filters;
+    // With the submitted filter on, the employee filter means "whose submissions", not "who is assigned".
+    const byAssigned = applyFilters && employeeIds.length && !submitted;
     const out = [];
     for (const k of keys) {
         const day = cal.cache.days[k];
@@ -136,7 +144,7 @@ export function buildEvents(cal, keys, { applyFilters = true } = {}) {
             const slots = t.slots?.length ? t.slots : [{ start: null, end: null, required: t.required, adults: t.adults, children: t.children, capacity: null }];
             for (const slot of slots) {
                 const assignedIds = slotAssignedIds(t, slot);
-                if (applyFilters && employeeIds.length && !assignedIds.some(id => employeeIds.includes(id))) continue;
+                if (byAssigned && !assignedIds.some(id => employeeIds.includes(id))) continue;
                 if (applyFilters && staff === 'noStaff' && assignedIds.length) continue;
                 if (applyFilters && staff === 'withStaff' && !assignedIds.length) continue;
                 const r = slotRange(slot);
@@ -145,7 +153,7 @@ export function buildEvents(cal, keys, { applyFilters = true } = {}) {
                     if (people === 'noParticipants' && booked) continue;
                     if (people === 'withParticipants' && !booked) continue;
                 }
-                out.push({
+                const ev = {
                     id: `${k}|${t.typeId}|${slot.start || ''}`,
                     dateKey: k,
                     typeId: t.typeId,
@@ -161,7 +169,9 @@ export function buildEvents(cal, keys, { applyFilters = true } = {}) {
                     required: slot.required || 0,
                     capacity: slot.capacity || null,
                     people: (slot.adults || 0) + (slot.children || 0),
-                });
+                };
+                if (applyFilters && submitted && !passesSubmittedFilter(cal, ev)) continue;
+                out.push(ev);
             }
         }
     }
@@ -229,7 +239,7 @@ function targetSlots(t, sessionStart) {
     return sessionStart ? slots.filter(s => (s.start || '') === sessionStart) : slots;
 }
 
-function applyAssign(cal, dateKey, typeIds, employeeId, workType, opId, sessionStart) {
+function applyAssign(cal, dateKey, typeIds, employeeId, workType, opId, sessionStart, submissionId) {
     const c = cal.cache;
     const day = c.days[dateKey];
     for (const typeId of typeIds) {
@@ -244,7 +254,8 @@ function applyAssign(cal, dateKey, typeIds, employeeId, workType, opId, sessionS
         }
     }
     if (!c.subsByDate[dateKey]) c.subsByDate[dateKey] = [];
-    let sub = subFor(cal, dateKey, employeeId);
+    let sub = (submissionId && c.subsByDate[dateKey].find(s => s.id === submissionId && s.employeeId === employeeId))
+        || subFor(cal, dateKey, employeeId);
     if (!sub) {
         sub = {
             id: `tmp-${opId}`, employeeId, date: dateKey,
@@ -293,14 +304,14 @@ export function applyOp(cal, op) {
     const st = cal.cache.settings;
     switch (op.kind) {
         case 'assign':
-            applyAssign(cal, dk, p.workshopTypeIds || [], p.employeeId, p.workType, op.id, p.sessionStart);
+            applyAssign(cal, dk, p.workshopTypeIds || [], p.employeeId, p.workType, op.id, p.sessionStart, p.submissionId);
             break;
         case 'remove':
             applyRemove(cal, dk, p.workshopTypeId, p.employeeId, p.disposition, p.sessionStart);
             break;
         case 'swap':
             applyRemove(cal, dk, p.workshopTypeId, p.fromEmployeeId, 'restore', p.sessionStart);
-            applyAssign(cal, dk, [p.workshopTypeId], p.toEmployeeId, p.workType, op.id, p.sessionStart);
+            applyAssign(cal, dk, [p.workshopTypeId], p.toEmployeeId, p.workType, op.id, p.sessionStart, p.submissionId);
             break;
         case 'hours': {
             const sub = (cal.cache.subsByDate[dk] || []).find(s => s.id === p.submissionId);

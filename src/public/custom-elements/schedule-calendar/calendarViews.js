@@ -5,6 +5,7 @@ import {
 } from './calendarLayout.js';
 import { calState, buildEvents, empById, eventCapacity, coverageIssue, pendingCount, isRangeLoaded, vacationsOnDate } from './calendarStore.js';
 import { colorForType, colorForEvent, eventStripeStyle } from './calendarColors.js';
+import { sessionAvailability, slotLabel, isOpenSub } from './calendarAvailability.js';
 
 function evStyle(cal, ev) {
     return eventStripeStyle(colorForEvent(ev, cal.cache.workshopTypes), !(ev.people > 0));
@@ -93,6 +94,8 @@ function renderToolbar(ce, cal) {
         ${renderMultiSelect(cal, 'employeeIds', 'עובדים', empOpts)}
         ${renderStateSelect(cal, 'people', 'סינון לפי הרשמה', [['', 'הרשמה: הכל'], ['withParticipants', 'עם נרשמים'], ['noParticipants', 'ללא נרשמים']])}
         ${renderStateSelect(cal, 'staff', 'סינון לפי איוש', [['', 'צוות: הכל'], ['withStaff', 'עם עובדים'], ['noStaff', 'ללא עובדים']])}
+        ${renderStateSelect(cal, 'submitted', 'סינון לפי הגשת זמינות (לעובדים שנבחרו, או לכל העובדים)', [['', 'הגשות: הכל'], ['submitted', '🙋 רק מה שהוגש'], ['notSubmitted', '✗ רק מה שלא הוגש']])}
+        <button type="button" class="sc-btn sc-ms-btn ${cal.filters.showAvailability ? 'has' : ''}" data-action="cal-toggle-flag" data-flag="showAvailability" title="הצגת המשמרות שהעובדים הגישו וטרם שובצו">${cal.filters.showAvailability ? '✓ ' : ''}🙋 זמינות עובדים</button>
         <button type="button" class="sc-btn sc-ms-btn ${cal.filters.showUnattached ? 'has' : ''}" data-action="cal-toggle-flag" data-flag="showUnattached" title="הצגת סדנאות בלי שעה ושיבוצים שלא שויכו לסדנה">${cal.filters.showUnattached ? '✓ ' : ''}ללא שעה</button>
         <button type="button" class="sc-btn sc-ms-btn ${cal.filters.showVacations ? 'has' : ''}" data-action="cal-toggle-flag" data-flag="showVacations" title="הצגת חופשות מאושרות של עובדים">${cal.filters.showVacations ? '✓ ' : ''}🌴 חופשות</button>
         <div class="sc-seg" role="tablist">${views.map(([v, l]) => `<button type="button" class="${cal.view === v ? 'active' : ''}" data-action="cal-view" data-view="${v}">${l}</button>`).join('')}</div>
@@ -135,7 +138,7 @@ function renderMiniCal(cal) {
     </div>`;
 }
 
-function renderSide(cal, events) {
+function renderSide(cal, events, openSubs) {
     const c = cal.cache;
     const presentIds = new Set(events.map(e => e.typeId));
     const types = c.workshopTypes.filter(t => presentIds.has(t.id) || cal.filters.workshopIds.includes(t.id))
@@ -156,6 +159,16 @@ function renderSide(cal, events) {
         <div class="sc-side-stats">
             <span><b>${total}</b> מפגשים בתצוגה</span>
             <span><b style="${missing ? 'color:#e62214' : ''}">${missing}</b> מפגשים חסרי צוות</span>
+            <span><b style="${openSubs ? 'color:#15803d' : ''}">${openSubs}</b> משמרות שהוגשו וממתינות לשיבוץ</span>
+        </div>
+        <div><p class="sc-side-title">מקרא משמרות</p>
+            <div class="sc-legend">
+                <span class="sc-slot open"><b>הוגש</b></span>
+                <span class="sc-slot wait"><b>בהמתנה</b></span>
+                <span class="sc-slot sched"><b>משובץ</b></span>
+                <span class="sc-slot sched mgr"><b>שובץ ע״י מנהל</b></span>
+            </div>
+            <p class="sc-side-hint">🙋 על מפגש = כמה עובדים הגישו זמינות לשעות שלו וטרם שובצו.</p>
         </div>
     </aside>`;
 }
@@ -196,12 +209,19 @@ function renderEventBlock(cal, ev, startHour, byId) {
     const sel = d?.kind === 'session' && d.dateKey === ev.dateKey && d.typeId === ev.typeId && (d.start || '') === (ev.start || '');
     const warnTip = [st.missing ? `חסר צוות (${st.assigned}/${ev.required})` : '', st.hoursIssue ? 'שעות משמרת לא מכסות את הסדנה' : ''].filter(Boolean).join(' · ');
     const time = `${ilParts(ev.start).hm}${ev.end ? `–${ilParts(ev.end).hm}` : ''}`;
+    const av = sessionAvailability(cal, ev);
+    const avLine = av.covers || st.missing
+        ? `<span class="sc-ev-line sc-ev-avail ${av.covers ? (st.missing ? 'go' : '') : 'none'}">🙋 ${av.covers
+            ? `${av.covers} הגישו לשעה זו${av.skilled !== av.covers ? ` · ${av.skilled} מוכשרים` : ''}`
+            : 'אף אחד לא הגיש לשעה זו'}</span>`
+        : '';
     return `<button type="button" class="sc-ev ${sel ? 'sel' : ''}" data-action="cal-open-event" data-date="${ev.dateKey}" data-type="${esc(ev.typeId)}" data-start="${esc(ev.start || '')}"
         style="top:${top}px;height:${height}px;inset-inline-start:calc(${(ev.col || 0) * 100 / cols}% + 2px);width:calc(${100 / cols}% - 4px);${evStyle(cal, ev)}"
         title="${esc(`${ev.name} · ${time}`)}">
         <span class="sc-ev-title">${noteBadge(cal, ev.dateKey)}${warnTip ? `<span class="sc-ev-warn" title="${esc(warnTip)}">!</span>` : ''}<span style="overflow:hidden;text-overflow:ellipsis">${esc(ev.name)}</span></span>
         <span class="sc-ev-line">${cap.total != null ? `${cap.booked}/${cap.total} משתתפים` : `${cap.booked} משתתפים`}</span>
         <span class="sc-ev-line">${names.length ? `עם ${esc(names.join(', '))}` : '<b>ללא צוות</b>'}${ev.required ? ` · ${st.assigned}/${ev.required}` : ''}</span>
+        ${avLine}
         <span class="sc-ev-line" style="opacity:.75">${esc(time)}</span>
     </button>`;
 }
@@ -216,6 +236,25 @@ function manualShiftChips(cal, k, byId) {
             const hours = s.startTime && s.endTime ? `${s.startTime}–${s.endTime}` : '';
             const name = byId[s.employeeId]?.displayName || '';
             return `<button type="button" class="sc-chip shift" data-action="cal-open-day" data-date="${k}" title="${esc(`${label} · ${name}${hours ? ` · ${hours}` : ''}`)}">${esc(label)} · ${esc(name)}${hours ? ` <span dir="ltr" style="opacity:.75">${esc(hours)}</span>` : ''}</button>`;
+        });
+}
+
+/** One chip per employee with open (not yet scheduled) submitted slots that day. */
+function availabilityChips(cal, k, byId) {
+    if (!cal.filters.showAvailability && cal.filters.submitted !== 'submitted') return [];
+    const ids = cal.filters.employeeIds;
+    const byEmp = {};
+    for (const s of (cal.cache.subsByDate[k] || [])) {
+        if (s.byManager || !isOpenSub(s)) continue;
+        if (ids.length && !ids.includes(s.employeeId)) continue;
+        (byEmp[s.employeeId] = byEmp[s.employeeId] || []).push(s);
+    }
+    return Object.entries(byEmp)
+        .map(([id, rows]) => ({ name: byId[id]?.displayName || 'עובד/ת', rows: rows.sort((a, b) => (a.startTime || '').localeCompare(b.startTime || '')) }))
+        .sort((a, b) => a.name.localeCompare(b.name, 'he'))
+        .map(({ name, rows }) => {
+            const tip = `${name} הגיש/ה: ${rows.map(s => `${slotLabel(s)} ${s.startTime}–${s.endTime}`).join(', ')} · לחצו לשיבוץ`;
+            return `<button type="button" class="sc-chip avail" data-action="cal-open-day" data-date="${k}" title="${esc(tip)}">🙋 ${esc(name)} · ${esc(rows.map(slotLabel).join(' + '))}</button>`;
         });
 }
 
@@ -248,10 +287,12 @@ function renderTimeGrid(cal, view) {
             return `<button type="button" class="sc-chip sc-chip-ev" style="${evStyle(cal, ev)}" data-action="cal-open-event" data-date="${k}" data-type="${esc(ev.typeId)}" data-start="">${esc(ev.name)}</button>`;
         }),
         ...manualShiftChips(cal, k, byId),
+        ...availabilityChips(cal, k, byId),
         ...vacationChips(cal, k, byId),
     ]);
     const hasAllDay = allDayCells.some(c => c.length);
-    const allDayLabel = cal.filters.showVacations && !cal.filters.showUnattached ? 'חופשות / כל היום' : 'ללא שעה';
+    const allDayLabel = cal.filters.showUnattached ? 'ללא שעה'
+        : (cal.filters.showAvailability || cal.filters.submitted === 'submitted' ? 'הגשות / כל היום' : 'חופשות / כל היום');
 
     const hours = [];
     for (let h = start + 1; h < end; h++) {
@@ -301,11 +342,12 @@ function renderMonth(cal) {
         const p = parseKey(k);
         const f = dayFlags(cal, k);
         const dayEvents = events.filter(e => e.dateKey === k && (cal.filters.showUnattached || !e.allDay)).sort((a, b) => (a.startMin ?? -1) - (b.startMin ?? -1));
-        const extraChips = [...manualShiftChips(cal, k, byId), ...vacationChips(cal, k, byId)];
+        const extraChips = [...manualShiftChips(cal, k, byId), ...availabilityChips(cal, k, byId), ...vacationChips(cal, k, byId)];
         const evChips = dayEvents.map(ev => {
             const st = eventStaffState(cal, ev);
-            return `<button type="button" class="sc-mchip" style="${evStyle(cal, ev)}" data-action="cal-open-event" data-date="${k}" data-type="${esc(ev.typeId)}" data-start="${esc(ev.start || '')}" title="${esc(ev.name)}">
-                ${noteBadge(cal, k)}${st.missing || st.hoursIssue ? '<span class="sc-ev-warn">!</span>' : ''}${ev.start ? `<span class="t">${ilParts(ev.start).hm}</span>` : ''}<span class="n">${esc(ev.name)}</span>
+            const av = st.missing ? sessionAvailability(cal, ev) : null;
+            return `<button type="button" class="sc-mchip" style="${evStyle(cal, ev)}" data-action="cal-open-event" data-date="${k}" data-type="${esc(ev.typeId)}" data-start="${esc(ev.start || '')}" title="${esc(`${ev.name}${av?.covers ? ` · ${av.covers} הגישו לשעה זו` : ''}`)}">
+                ${noteBadge(cal, k)}${st.missing || st.hoursIssue ? '<span class="sc-ev-warn">!</span>' : ''}${ev.start ? `<span class="t">${ilParts(ev.start).hm}</span>` : ''}<span class="n">${esc(ev.name)}</span>${av?.covers ? `<span class="sc-av-n">🙋${av.covers}</span>` : ''}
             </button>`;
         });
         const allChips = [...evChips, ...extraChips];
@@ -336,9 +378,13 @@ export function renderCalendarBody(ce) {
     const view = cal.view === 'month' ? renderMonth(cal) : renderTimeGrid(cal, cal.view);
     const vis = visibleRange(cal.view, cal.anchor);
     const loading = !isRangeLoaded(cal, vis.from, vis.to);
+    const empIds = cal.filters.employeeIds;
+    const openSubs = rangeKeys(vis.from, vis.to)
+        .flatMap(k => cal.cache.subsByDate[k] || [])
+        .filter(s => !s.byManager && isOpenSub(s) && (!empIds.length || empIds.includes(s.employeeId))).length;
     return `${renderToolbar(ce, cal)}
         <div class="sc-body">
-            ${renderSide(cal, view.events)}
+            ${renderSide(cal, view.events, openSubs)}
             <section class="sc-main">
                 ${loading ? '<div class="sc-loading"><span class="sc-mini-spin"></span>טוען סדנאות…</div>' : ''}
                 ${view.html}

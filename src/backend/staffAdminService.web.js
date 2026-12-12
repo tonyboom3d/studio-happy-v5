@@ -1460,9 +1460,13 @@ async function _manualAssignCore(role, dateKey, workshopTypeIds, employeeId, wor
     const existing = await wixData.query('AvailabilitySubmissions')
         .eq('employeeId', employeeId)
         .between('date', new Date(`${dateKey}T00:00:00Z`), new Date(`${dateKey}T23:59:59Z`))
-        .limit(1).find(SA).catch(() => ({ items: [] }));
+        .limit(20).find(SA).catch(() => ({ items: [] }));
 
-    let submission = existing.items?.[0] || null;
+    // Several slots per day: prefer the slot the manager picked, then an already-scheduled one.
+    const dayRows = existing.items || [];
+    let submission = (opts.submissionId && dayRows.find(r => r._id === opts.submissionId))
+        || dayRows.find(r => r.status === SUBMISSION_STATUS.SCHEDULED)
+        || dayRows[0] || null;
     // The submission is shared by every shift that day — callers that don't send these keep the current values.
     if (submission && opts.taskType === undefined) taskType = normalizeTaskType(submission.taskType);
     if (submission && opts.shiftNote === undefined) shiftNote = String(submission.shiftNote || '').trim();
@@ -1734,6 +1738,7 @@ async function _swapAssignmentCore(role, dateKey, workshopTypeId, fromEmployeeId
         taskType: opts.taskType,
         shiftNote: opts.shiftNote,
         sessionStart,
+        submissionId: opts.submissionId,
     });
 
     // console.log(`[staffAdminService] swapAssignment: ${fromEmployeeId} → ${toEmployeeId} @ ${dateKey}/${workshopTypeId} by ${role._id}`);

@@ -307,7 +307,6 @@ function runOp(ce, kind, dateKey, payload, actionType, okMessage) {
     cal.picker = null;
     cal.removeConfirm = null;
     cal.editHours = null;
-    cal.slotMenu = null;
     rerender(ce);
     ce._dispatch(actionType, { ...payload, dateKey, opId: op.id, notify: cal.notify });
 }
@@ -530,7 +529,7 @@ export function handleCalendarClick(ce, action, target) {
         }
         case 'cal-toggle-flag': {
             const flag = ds.flag;
-            if (flag === 'showUnattached' || flag === 'showVacations' || flag === 'showAvailability') {
+            if (flag === 'showUnattached' || flag === 'showVacations') {
                 cal.filters[flag] = !cal.filters[flag];
                 rerender(ce);
             }
@@ -548,7 +547,7 @@ export function handleCalendarClick(ce, action, target) {
             return true;
         case 'cal-open-day':
             cal.drawer = { kind: 'day', dateKey: ds.date, from: drawerOrigin(cal, target) };
-            cal.picker = null; cal.editHours = null; cal.removeConfirm = null; cal.slotMenu = null;
+            cal.picker = null; cal.editHours = null; cal.removeConfirm = null;
             cal.addCustomer = null; cal.cancelOrderConfirm = null;
             cal.resetDrawerScroll = true;
             cal.resetInputs = true;
@@ -559,7 +558,7 @@ export function handleCalendarClick(ce, action, target) {
             cal.anchor = ds.date;
             cal.miniMonth = ds.date.slice(0, 7);
             cal.drawer = { kind: 'day', dateKey: ds.date };
-            cal.picker = null; cal.editHours = null; cal.removeConfirm = null; cal.slotMenu = null;
+            cal.picker = null; cal.editHours = null; cal.removeConfirm = null;
             cal.addCustomer = null; cal.cancelOrderConfirm = null;
             cal.resetScroll = true;
             cal.resetDrawerScroll = true;
@@ -610,46 +609,15 @@ export function handleCalendarClick(ce, action, target) {
             const ev = currentEvent(cal);
             if (!ev || !cal.picker) return true;
             const toId = ds.emp;
-            const submissionId = ds.sub || undefined;
             const existing = subFor(cal, ev.dateKey, toId);
             const workType = existing?.status === 'SCHEDULED' ? existing.workType : 'WORKSHOP';
             if (cal.picker.mode === 'swap') {
                 const fromId = cal.picker.fromId;
-                runOp(ce, 'swap', ev.dateKey, { workshopTypeId: ev.typeId, sessionStart: ev.start, fromEmployeeId: fromId, toEmployeeId: toId, workType, submissionId },
+                runOp(ce, 'swap', ev.dateKey, { workshopTypeId: ev.typeId, sessionStart: ev.start, fromEmployeeId: fromId, toEmployeeId: toId, workType },
                     'calendarSwap', `${empName(cal, toId)} החליף/ה את ${empName(cal, fromId)}`);
             } else {
-                runOp(ce, 'assign', ev.dateKey, { workshopTypeIds: [ev.typeId], sessionStart: ev.start, employeeId: toId, workType, submissionId },
+                runOp(ce, 'assign', ev.dateKey, { workshopTypeIds: [ev.typeId], sessionStart: ev.start, employeeId: toId, workType },
                     'calendarAssign', `${empName(cal, toId)} שובץ/ה ל${ev.name}`);
-            }
-            return true;
-        }
-        case 'cal-picker-filter':
-            cal.pickerFilter = ds.val || '';
-            paintDrawer(ce);
-            return true;
-        case 'cal-day-filter':
-            cal.dayFilter = ds.val || '';
-            cal.slotMenu = null;
-            paintDrawer(ce);
-            return true;
-        case 'cal-slot-menu':
-            cal.slotMenu = cal.slotMenu === ds.sub ? null : ds.sub;
-            cal.editHours = null;
-            paintDrawer(ce);
-            return true;
-        case 'cal-slot-menu-close':
-            cal.slotMenu = null;
-            paintDrawer(ce);
-            return true;
-        case 'cal-slot-assign': {
-            const base = { employeeId: ds.emp, submissionId: ds.sub };
-            if (ds.type) {
-                const ev = findEvent(cal, ds.date, ds.type, ds.start || null);
-                runOp(ce, 'assign', ds.date, { ...base, workshopTypeIds: [ds.type], sessionStart: ds.start || null, workType: 'WORKSHOP' },
-                    'calendarAssign', `${empName(cal, ds.emp)} שובץ/ה ל${ev?.name || 'סדנה'}`);
-            } else {
-                runOp(ce, 'assign', ds.date, { ...base, workshopTypeIds: [], workType: ds.wt || 'WORKSHOP' },
-                    'calendarAssign', `המשמרת של ${empName(cal, ds.emp)} שובצה`);
             }
             return true;
         }

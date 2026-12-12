@@ -442,6 +442,20 @@ async function handleDashboardAction(dashboardEl, detail) {
 
     switch (type) {
 
+    case 'logout':
+
+        try {
+
+            await authentication.logout();
+
+        } catch (err) {
+
+            console.error('[order-managment-dashboard-velo] logout failed:', err?.message || err);
+
+        }
+
+        return;
+
     case 'refresh':
 
         __wdLastFilters = payload || {};

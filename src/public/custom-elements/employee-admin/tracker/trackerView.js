@@ -3,6 +3,7 @@
  * calendar per employee (submissions, time off, workshops + staff) with multi-select assign.
  */
 import { colorForType } from '../../schedule-calendar/calendarColors.js';
+import { slotLabel, ownRows, typeRanges, workshopFit } from './trackerSlots.js';
 
 const DOW = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
 const SUB_CLASS = { SUBMITTED: 'sub', STANDBY: 'stby', SCHEDULED: 'sch', REJECTED: 'rej' };
@@ -15,7 +16,7 @@ export function esc(str) {
 }
 
 export function trkState(ce) {
-    if (!ce._trk) ce._trk = { empId: null, sel: new Set(), confirm: false, notify: true, tableOpen: false };
+    if (!ce._trk) ce._trk = { empId: null, sel: new Set(), confirm: false, notify: true, tableOpen: false, dayFilter: '', empFilter: '' };
     return ce._trk;
 }
 
@@ -57,12 +58,62 @@ export function dayWorkshops(d, dateKey) {
         const slots = t.slots || [];
         const people = slots.reduce((s, x) => s + (x.adults || 0) + (x.children || 0), 0);
         const times = slots.map(s => hm(s.start)).filter(Boolean);
-        return { typeId: t.typeId, name: t.name, people, times, assignedIds: t.assignedEmployeeIds || [] };
+        return { typeId: t.typeId, name: t.name, people, times, ranges: typeRanges(t), assignedIds: t.assignedEmployeeIds || [] };
     }).sort((a, b) => (a.times[0] || '99').localeCompare(b.times[0] || '99'));
 }
 
 function vacationOn(vacs, dateKey) {
     return vacs.find(v => v.startDate <= dateKey && dateKey <= v.endDate) || null;
+}
+
+const FIT_RANK = { fit: 0, part: 1, '': 2 };
+
+/** One day of one employee: rows, lock state and workshops ranked by fit to the submitted slots. */
+function dayInfo(d, emp, dateKey, ctx) {
+    const subs = ctx.subs.filter(s => s.date === dateKey).sort((a, b) => (a.startTime || '').localeCompare(b.startTime || ''));
+    const own = ownRows(subs);
+    const vac = vacationOn(ctx.vacs, dateKey);
+    const hol = (d.settings?.holidays || []).find(h => h.date === dateKey);
+    const closed = hol?.mode === 'CLOSED';
+    const past = dateKey < ctx.today;
+    const vacApproved = vac?.status === 'APPROVED';
+    const workshops = dayWorkshops(d, dateKey)
+        .map(ws => ({ ...ws, ...workshopFit(ws.ranges, own) }))
+        .sort((a, b) => FIT_RANK[a.fit] - FIT_RANK[b.fit]);
+    return { subs, own, vac, hol, closed, past, vacApproved, workshops, locked: past || closed || vacApproved };
+}
+
+function empContext(d, emp) {
+    return {
+        today: todayKey(),
+        subs: (d.submissions || []).filter(s => s.employeeId === emp.id),
+        vacs: (d.monthVacations || []).filter(v => v.employeeId === emp.id && v.status !== 'REJECTED'),
+    };
+}
+
+/** Selection keys of unassigned, open workshops covered by the employee's submitted slots. */
+export function fitKeys(d, emp) {
+    const ctx = empContext(d, emp);
+    return monthKeys(d.monthKey).keys.flatMap(k => {
+        const info = dayInfo(d, emp, k, ctx);
+        if (info.locked) return [];
+        return info.workshops.filter(ws => ws.fit === 'fit' && !ws.assignedIds.includes(emp.id)).map(ws => `${k}|${ws.typeId}`);
+    });
+}
+
+/** Batch items for the selection: one per date and matched submission, so the right slot gets scheduled. */
+export function selectionItems(d, emp, sel) {
+    const ctx = empContext(d, emp);
+    const groups = {};
+    for (const key of sel) {
+        const [dateKey, typeId] = key.split('|');
+        const ws = dayInfo(d, emp, dateKey, ctx).workshops.find(w => w.typeId === typeId);
+        const subId = ws?.sub?.id || '';
+        const g = `${dateKey}|${subId}`;
+        if (!groups[g]) groups[g] = { dateKey, workshopTypeIds: [], ...(subId ? { submissionId: subId } : {}) };
+        groups[g].workshopTypeIds.push(typeId);
+    }
+    return Object.values(groups).sort((a, b) => a.dateKey.localeCompare(b.dateKey));
 }
 
 function renderWorkshop(ce, d, emp, dateKey, ws, { locked }) {
@@ -74,38 +125,46 @@ function renderWorkshop(ce, d, emp, dateKey, ws, { locked }) {
     const byId = Object.fromEntries((d.employees || []).map(e => [e.id, e]));
     const staff = ws.assignedIds.map(id => firstName(byId[id]?.displayName)).filter(Boolean);
     const col = colorForType(ws.typeId, d.workshopTypes).border;
-    const cls = ['trk-ws', ws.people ? '' : 'empty', mine ? 'mine' : '', selected ? 'sel' : '', locked && !mine ? 'off' : ''].join(' ');
+    const fit = mine ? '' : ws.fit;
+    const cls = ['trk-ws', ws.people ? '' : 'empty', mine ? 'mine' : '', selected ? 'sel' : '', locked && !mine ? 'off' : '', fit].join(' ');
     const control = mine
         ? '<span class="trk-ok" title="משובץ/ת לסדנה זו">✓</span>'
         : `<input type="checkbox" data-action="admin-trk-ws" data-key="${esc(key)}" ${selected ? 'checked' : ''} ${locked ? 'disabled' : ''} aria-label="בחירת ${esc(ws.name)}">`;
-    const title = [ws.name, ws.times.join(', '), `${ws.people} נרשמו`, staff.length ? `צוות: ${staff.join(', ')}` : 'ללא צוות', skilled ? '' : 'ללא הכשרה לסדנה זו'].filter(Boolean).join('\n');
+    const fitText = { fit: 'מתאים למשמרת שהוגשה', part: 'מתאים חלקית למשמרת שהוגשה' }[fit] || '';
+    const title = [ws.name, ws.times.join(', '), `${ws.people} נרשמו`, staff.length ? `צוות: ${staff.join(', ')}` : 'ללא צוות', skilled ? '' : 'ללא הכשרה לסדנה זו',
+        fitText ? `${fitText}: ${slotLabel(ws.sub)} ${ws.sub.startTime}–${ws.sub.endTime}` : ''].filter(Boolean).join('\n');
     return `<label class="${cls}" style="--c:${col}" title="${esc(title)}">
-        <span class="trk-ws-top">${control}<span class="nm">${skilled ? '' : '⚠ '}${esc(ws.name)}</span><span class="pp">👥${ws.people}</span></span>
+        <span class="trk-ws-top">${control}<span class="nm">${fit === 'fit' ? '🙋 ' : ''}${skilled ? '' : '⚠ '}${esc(ws.name)}</span><span class="pp">👥${ws.people}</span></span>
         <span class="trk-ws-staff ${staff.length ? '' : 'none'}">${ws.times[0] ? `${esc(ws.times[0])} · ` : ''}${staff.length ? esc(staff.join(', ')) : 'ללא צוות'}</span>
     </label>`;
 }
 
+function renderSubChip(s) {
+    const tip = `${SUB_LABEL[s.status] || s.status}${s.byManager ? ' · נוצר ע״י מנהל/ת' : ''}`;
+    return `<div class="trk-sub ${SUB_CLASS[s.status] || ''} ${s.byManager ? 'mgr' : ''}" title="${esc(tip)}"><b>${esc(slotLabel(s))}</b> <span dir="ltr">${esc(s.startTime)}–${esc(s.endTime)}</span></div>`;
+}
+
 function renderDay(ce, d, emp, dateKey, ctx) {
-    const sub = ctx.subs.find(s => s.date === dateKey);
-    const vac = vacationOn(ctx.vacs, dateKey);
-    const hol = (d.settings?.holidays || []).find(h => h.date === dateKey);
-    const closed = hol?.mode === 'CLOSED';
-    const past = dateKey < ctx.today;
-    const vacApproved = vac?.status === 'APPROVED';
-    const workshops = dayWorkshops(d, dateKey);
-    const locked = past || closed || vacApproved;
+    const { subs, own, vac, hol, closed, past, vacApproved, workshops, locked } = dayInfo(d, emp, dateKey, ctx);
+    const mode = trkState(ce).dayFilter;
+    if ((mode === 'submitted' && !own.length) || (mode === 'notSubmitted' && own.length)) {
+        return `<div class="trk-day dim"><div class="trk-dh"><span class="n">${Number(dateKey.slice(8))}</span></div></div>`;
+    }
+    const live = subs.filter(s => s.status !== 'REJECTED');
+    const sub = live.find(s => s.status === 'SCHEDULED') || live[0] || subs[0];
     const tags = [
         vac ? `<span class="trk-tag vac ${vacApproved ? '' : 'pend'}" title="${esc(vac.notes || '')}">${vacApproved ? 'חופש' : 'בקשת חופש'}</span>` : '',
         hol?.mode === 'SHORT' ? `<span class="trk-tag short">מקוצר ${esc(hol.shortStart || '')}–${esc(hol.shortEnd || '')}</span>` : '',
         closed ? '<span class="trk-tag">סגור</span>' : '',
         hol?.name && hol.mode !== 'SHORT' && !closed ? `<span class="trk-tag">${esc(hol.name)}</span>` : '',
     ].join('');
-    const idle = !sub && !vac && !workshops.length && !hol;
+    const idle = !sub && !vac && !workshops.length && !hol && mode !== 'notSubmitted';
     const dow = new Date(`${dateKey}T12:00:00Z`).getUTCDay();
     const cls = ['trk-day', past ? 'past' : '', dateKey === ctx.today ? 'today' : '', sub && sub.status !== 'REJECTED' ? `has-sub ${SUB_CLASS[sub.status] || ''}` : '', vacApproved ? 'vac' : '', closed ? 'closed' : '', idle ? 'idle' : ''].join(' ');
     return `<div class="${cls}">
         <div class="trk-dh"><span class="n">${Number(dateKey.slice(8))}</span><span class="w">יום ${DOW[dow]}</span>${tags}</div>
-        ${sub ? `<div class="trk-sub ${SUB_CLASS[sub.status] || ''}" title="${esc(SUB_LABEL[sub.status] || sub.status)}">${esc(sub.startTime)}–${esc(sub.endTime)}</div>` : ''}
+        ${subs.map(renderSubChip).join('')}
+        ${mode === 'notSubmitted' && !past && !closed && !vacApproved ? '<div class="trk-nosub">לא הוגש</div>' : ''}
         ${workshops.map(ws => renderWorkshop(ce, d, emp, dateKey, ws, { locked })).join('')}
     </div>`;
 }
@@ -137,27 +196,38 @@ export function renderAssignBar(ce, d) {
     </div>`;
 }
 
+/** "הכל / הוגש / לא הוגש" segmented filter. */
+function renderSeg(action, value, opts) {
+    return `<div class="trk-seg" role="tablist">${opts.map(([v, l]) =>
+        `<button type="button" class="${value === v ? 'active' : ''}" data-action="${action}" data-val="${v}">${l}</button>`).join('')}</div>`;
+}
+
 function renderPanel(ce, d, t, emp) {
+    const st = trkState(ce);
     const { lead, keys } = monthKeys(d.monthKey);
-    const ctx = {
-        today: todayKey(),
-        subs: (d.submissions || []).filter(s => s.employeeId === emp.id),
-        vacs: (d.monthVacations || []).filter(v => v.employeeId === emp.id && v.status !== 'REJECTED'),
-    };
+    const ctx = empContext(d, emp);
     const pct = pctOf(t);
     const canAssign = !!d.permissions?.manageScheduling;
     const blanks = Array.from({ length: lead }, () => '<div class="trk-day blank"></div>').join('');
+    const subDays = new Set(ownRows(ctx.subs).map(s => s.date)).size;
+    const fits = canAssign ? fitKeys(d, emp).filter(k => !st.sel.has(k)) : [];
     return `<div class="trk-panel">
         <div class="trk-panel-head">
             <h4>${esc(emp.displayName)} · ${t.submitted}/${t.required} משמרות (${pct}%)</h4>
             ${!t.met && canAssign ? `<button type="button" class="epa-btn" data-action="admin-nudge" data-emp="${esc(emp.id)}">שליחת תזכורת</button>` : ''}
+            ${fits.length ? `<button type="button" class="epa-btn primary" data-action="admin-trk-mark-fit" title="סימון כל הסדנאות שבשעות שהעובד/ת הגיש/ה ועדיין לא שובץ/ה אליהן">🙋 סימון ${fits.length} סדנאות שמתאימות להגשות</button>` : ''}
             <div class="trk-legend">
                 <span><i style="background:#3b82f6"></i>הגשה</span>
                 <span><i style="background:#22c55e"></i>משובץ/ת</span>
                 <span><i style="background:#ede9fe"></i>חופש</span>
                 <span><i style="background:#f8fafc;border:1px solid #cbd5e1"></i>ללא נרשמים</span>
+                <span><i style="background:#dcfce7;border:1px solid #22c55e"></i>🙋 מתאים להגשה</span>
                 ${canAssign ? '<span>☑ סמנו סדנאות לצירוף</span>' : ''}
             </div>
+        </div>
+        <div class="trk-filter">
+            <span>הצגת ימים:</span>
+            ${renderSeg('admin-trk-day-filter', st.dayFilter, [['', `הכל (${keys.length})`], ['submitted', `🙋 רק מה שהוגש (${subDays})`], ['notSubmitted', `✗ רק מה שלא הוגש (${keys.length - subDays})`]])}
         </div>
         <div class="trk-cal">
             ${DOW.map(n => `<div class="trk-dow">${n}</div>`).join('')}
@@ -190,7 +260,10 @@ export function renderTracker(ce, d, parts) {
     const met = tracker.filter(t => t.met).length;
     const avg = tracker.length ? Math.round(tracker.reduce((s, t) => s + pctOf(t), 0) / tracker.length) : 0;
     const subsCount = (d.submissions || []).filter(s => s.status !== 'REJECTED').length;
-    const rows = tracker.map(t => {
+    const submitters = new Set(ownRows(d.submissions || []).map(s => s.employeeId));
+    const withSubs = tracker.filter(t => submitters.has(t.employeeId)).length;
+    const shown = tracker.filter(t => !st.empFilter || (st.empFilter === 'submitted') === submitters.has(t.employeeId));
+    const rows = shown.map(t => {
         const emp = byId[t.employeeId];
         const open = st.empId === t.employeeId && !!emp;
         return `${renderRow(ce, d, t, emp, open)}${open ? renderPanel(ce, d, t, emp) : ''}`;
@@ -202,7 +275,11 @@ export function renderTracker(ce, d, parts) {
                 <div class="trk-stat"><b>${avg}%</b><span>ממוצע הגשה</span></div>
                 <div class="trk-stat"><b>${subsCount}</b><span>הגשות בחודש</span></div>
             </div>
-            <div class="trk-list">${rows || '<div class="ep-empty">אין עובדים פעילים</div>'}</div>
+            <div class="trk-filter">
+                <span>עובדים:</span>
+                ${renderSeg('admin-trk-emp-filter', st.empFilter, [['', `הכל (${tracker.length})`], ['submitted', `🙋 הגישו החודש (${withSubs})`], ['notSubmitted', `✗ לא הגישו כלום (${tracker.length - withSubs})`]])}
+            </div>
+            <div class="trk-list">${rows || `<div class="ep-empty">${st.empFilter ? 'אין עובדים התואמים לסינון' : 'אין עובדים פעילים'}</div>`}</div>
             <div class="trk-more">
                 <button type="button" class="epa-accordion-toggle" data-action="admin-trk-table">
                     <span>כל ההגשות בחודש (טבלה ופעולות אישור)</span><span class="epa-accordion-arrow">${st.tableOpen ? '▲' : '▼'}</span>

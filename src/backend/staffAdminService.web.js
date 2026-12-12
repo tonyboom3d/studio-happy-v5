@@ -292,6 +292,7 @@ export const getStaffAdminData = webMethod(Permissions.SiteMember, async (monthK
             endTime: s.endTime || '',
             status: s.status,
             managerOverride: !!s.managerOverride,
+            byManager: !!s.submittedByName,
             workshopTypeId: assignedType?.typeId || null,
             workshopName: assignedType?.name || null,
             workType: normalizeWorkType(s.workType),

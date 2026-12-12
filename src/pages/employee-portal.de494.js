@@ -835,7 +835,7 @@ async function handlePortalAction(portalEl, detail) {
             const failed = [];
             for (const item of (payload?.items || [])) {
                 try {
-                    const r = await manualAssign(item.dateKey, item.workshopTypeIds || [], payload?.employeeId, 'WORKSHOP', { notify: payload?.notify !== false });
+                    const r = await manualAssign(item.dateKey, item.workshopTypeIds || [], payload?.employeeId, 'WORKSHOP', { notify: payload?.notify !== false, submissionId: item.submissionId });
                     if (r?.ok === false || r?.blocked) failed.push(`${item.dateKey}: ${r.reason || r.message || 'נכשל'}`);
                 } catch (err) {
                     failed.push(`${item.dateKey}: ${friendlyError(err)}`);

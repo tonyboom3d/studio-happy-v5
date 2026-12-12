@@ -47,6 +47,18 @@ export const TRACKER_STYLE = `
 .trk-sub.sch { background: #dcfce7; color: #166534; }
 .trk-sub.stby { background: #f1f5f9; color: #475569; }
 .trk-sub.rej { background: #f8fafc; color: #94a3b8; text-decoration: line-through; }
+.trk-sub b { font-weight: 700; }
+.trk-sub.mgr { border: 1px dashed currentColor; }
+.trk-nosub { font-size: 10.5px; border-radius: 6px; padding: 1px 5px; background: #fef2f2; color: #b91c1c; text-align: center; }
+.trk-day.dim { background: #f8fafc; opacity: .45; min-height: 0; }
+.trk-ws.fit { border-color: #22c55e; background: #f0fdf4; box-shadow: inset 3px 0 0 #22c55e; }
+.trk-ws.part { border-color: #fbbf24; box-shadow: inset 3px 0 0 #fbbf24; }
+.trk-ws.fit.sel, .trk-ws.part.sel { background: #eff6ff; border-color: #93c5fd; box-shadow: 0 0 0 1px #3b82f6; }
+.trk-filter { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: #64748b; margin-bottom: 8px; }
+.trk-seg { display: inline-flex; border: 1px solid #cbd5e1; border-radius: 999px; overflow: hidden; background: #fff; }
+.trk-seg button { border: none; background: transparent; padding: 5px 12px; font-size: 12px; font-family: inherit; color: #334155; cursor: pointer; }
+.trk-seg button + button { border-inline-start: 1px solid #e2e8f0; }
+.trk-seg button.active { background: #eff6ff; color: #1d4ed8; font-weight: 600; }
 .trk-ws { display: flex; flex-direction: column; gap: 0; border: 1px solid #e5e7eb; border-top: 3px solid var(--c, #94a3b8); border-radius: 6px; padding: 2px 4px; background: #fff; cursor: pointer; min-width: 0; }
 .trk-ws.empty { background: #f8fafc; color: #64748b; border-top-color: #cbd5e1; }
 .trk-ws.sel { background: #eff6ff; border-color: #93c5fd; box-shadow: 0 0 0 1px #3b82f6; }
@@ -72,7 +84,7 @@ export const TRACKER_STYLE = `
     .trk-row .trk-meter { grid-column: 1 / -1; grid-row: 2; }
     .trk-row .trk-wk { display: none; }
     .trk-cal { grid-template-columns: 1fr; }
-    .trk-dow, .trk-day.blank, .trk-day.idle { display: none; }
+    .trk-dow, .trk-day.blank, .trk-day.idle, .trk-day.dim { display: none; }
     .trk-day { min-height: 0; }
     .trk-dh .w { display: inline; }
 }

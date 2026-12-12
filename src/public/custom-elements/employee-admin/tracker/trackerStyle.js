@@ -53,6 +53,11 @@ export const TRACKER_STYLE = `
 .trk-sub.stby { background: #f1f5f9; color: #475569; }
 .trk-sub.rej { background: #f8fafc; color: #94a3b8; text-decoration: line-through; }
 .trk-sub { text-align: center; font-weight: 600; direction: rtl; }
+.trk-sub.named { display: flex; flex-direction: column; align-items: center; line-height: 1.15; white-space: normal; }
+.trk-sub.named b { font-weight: 700; }
+.trk-sub .hrs { direction: ltr; font-weight: 500; }
+.trk-switch { display: inline-flex; align-items: center; gap: 6px; margin-inline-start: auto; font-size: 12px; color: #475569; cursor: pointer; }
+.trk-switch input { margin: 0; }
 .trk-sub.sub { background: #dbeafe; color: #1e40af; }
 .trk-sub.mgr { outline: 1px dashed currentColor; outline-offset: -1px; }
 .trk-nosub { font-size: 10.5px; border-radius: 6px; padding: 1px 5px; background: #fef2f2; color: #b91c1c; text-align: center; }

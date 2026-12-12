@@ -16,7 +16,7 @@ export function esc(str) {
 }
 
 export function trkState(ce) {
-    if (!ce._trk) ce._trk = { empId: null, sel: new Set(), confirm: false, notify: true, tableOpen: false, dayFilter: '', empFilter: '' };
+    if (!ce._trk) ce._trk = { empId: null, sel: new Set(), confirm: false, notify: true, tableOpen: false, dayFilter: '', empFilter: '', showSlots: false };
     return ce._trk;
 }
 
@@ -140,18 +140,18 @@ function renderWorkshop(ce, d, emp, dateKey, ws, { locked }) {
 }
 
 const CHECK_SVG = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-const STD_STARTS = new Set(['08:30', '12:30', '16:30']);
 
-function renderSubChip(s) {
+function renderSubChip(s, showSlot) {
     const hours = `${s.startTime}–${s.endTime}`;
     const tip = `${slotLabel(s)} ${hours} · ${SUB_LABEL[s.status] || s.status}${s.byManager ? ' · ע״י מנהל/ת' : ''}`;
-    const text = STD_STARTS.has(s.startTime) ? esc(slotLabel(s)) : `<span dir="ltr">${esc(hours)}</span>`;
-    return `<div class="trk-sub ${SUB_CLASS[s.status] || ''} ${s.byManager ? 'mgr' : ''}" title="${esc(tip)}">${text}</div>`;
+    const label = showSlot ? `<b>${esc(slotLabel(s))}</b>` : '';
+    return `<div class="trk-sub ${SUB_CLASS[s.status] || ''} ${s.byManager ? 'mgr' : ''} ${showSlot ? 'named' : ''}" title="${esc(tip)}">${label}<span class="hrs" dir="ltr">${esc(hours)}</span></div>`;
 }
 
 function renderDay(ce, d, emp, dateKey, ctx) {
     const { subs, own, vac, hol, closed, past, vacApproved, workshops, locked } = dayInfo(d, emp, dateKey, ctx);
     const mode = trkState(ce).dayFilter;
+    const showSlot = !!trkState(ce).showSlots;
     if ((mode === 'submitted' && !own.length) || (mode === 'notSubmitted' && own.length)) {
         return `<div class="trk-day dim"><div class="trk-dh"><span class="n">${Number(dateKey.slice(8))}</span></div></div>`;
     }
@@ -168,7 +168,7 @@ function renderDay(ce, d, emp, dateKey, ctx) {
     const cls = ['trk-day', past ? 'past' : '', dateKey === ctx.today ? 'today' : '', sub && sub.status !== 'REJECTED' ? `has-sub ${SUB_CLASS[sub.status] || ''}` : '', vacApproved ? 'vac' : '', closed ? 'closed' : '', idle ? 'idle' : ''].join(' ');
     return `<div class="${cls}">
         <div class="trk-dh"><span class="n">${Number(dateKey.slice(8))}</span><span class="w">יום ${DOW[dow]}</span>${tags}</div>
-        ${subs.map(renderSubChip).join('')}
+        ${subs.map(s => renderSubChip(s, showSlot)).join('')}
         ${mode === 'notSubmitted' && !past && !closed && !vacApproved ? '<div class="trk-nosub">לא הוגש</div>' : ''}
         ${workshops.map(ws => renderWorkshop(ce, d, emp, dateKey, ws, { locked })).join('')}
     </div>`;
@@ -276,6 +276,7 @@ export function renderTracker(ce, d, parts) {
             </div>
             <div class="trk-filter">
                 ${renderSeg('admin-trk-emp-filter', st.empFilter, [['', 'כל העובדים', tracker.length], ['submitted', 'הגישו', withSubs], ['notSubmitted', 'לא הגישו', tracker.length - withSubs]])}
+                <label class="trk-switch"><input type="checkbox" data-action="admin-trk-slots" ${st.showSlots ? 'checked' : ''}>בוקר / צהריים / ערב</label>
             </div>
             <div class="trk-list">${rows || `<div class="ep-empty">${st.empFilter ? 'אין עובדים בסינון זה' : 'אין עובדים פעילים'}</div>`}</div>
             <div class="trk-more">

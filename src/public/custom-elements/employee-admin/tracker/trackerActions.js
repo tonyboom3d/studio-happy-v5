@@ -91,5 +91,10 @@ export function handleTrackerChange(ce, input) {
         st.notify = !!input.checked;
         return true;
     }
+    if (action === 'admin-trk-slots') {
+        st.showSlots = !!input.checked;
+        ce.render();
+        return true;
+    }
     return false;
 }

@@ -713,24 +713,59 @@ function countSessionGroups(sessionOrders, participantsByOrderId) {
     }, 0);
 }
 
+// wixData.find() returns 50 rows unless limit() is set, and hasSome rejects
+// large id lists. Dashboard ranges cover many workshops, so sketches must be
+// chunked and paged or later orders render as if no sketch was uploaded.
+const WIX_QUERY_PAGE = 1000;
+const WIX_HAS_SOME_CHUNK = 100;
+
+function chunkValues(values, size = WIX_HAS_SOME_CHUNK) {
+    const unique = [...new Set((values || []).filter(Boolean))];
+    const chunks = [];
+    for (let i = 0; i < unique.length; i += size) chunks.push(unique.slice(i, i + size));
+    return chunks;
+}
+
+async function findAllItems(query) {
+    const items = [];
+    let page = await query.limit(WIX_QUERY_PAGE).find(SA);
+    items.push(...(page.items || []));
+    while (typeof page.hasNext === 'function' && page.hasNext()) {
+        page = await page.next();
+        items.push(...(page.items || []));
+    }
+    return items;
+}
+
+async function queryHasSomeAll(collection, field, ids) {
+    const chunks = chunkValues(ids);
+    if (!chunks.length) return [];
+    const pages = await Promise.all(chunks.map((chunk) =>
+        findAllItems(wixData.query(collection).hasSome(field, chunk))
+    ));
+    return pages.flat();
+}
+
 async function loadSketchesForOrders(orderIds) {
     const byOrderId = {};
-    if (!orderIds.length) return byOrderId;
-    const result = await wixData.query('SketchSelections').hasSome('orderId', orderIds).find(SA);
-    for (const sel of (result.items || [])) {
-        if (!byOrderId[sel.orderId]) byOrderId[sel.orderId] = [];
-        byOrderId[sel.orderId].push(sel);
+    const items = await queryHasSomeAll('SketchSelections', 'orderId', orderIds);
+    for (const sel of items) {
+        const orderId = refId(sel.orderId);
+        if (!orderId) continue;
+        if (!byOrderId[orderId]) byOrderId[orderId] = [];
+        byOrderId[orderId].push(sel);
     }
     return byOrderId;
 }
 
 async function loadParticipantsForOrders(orderIds) {
     const byOrderId = {};
-    if (!orderIds.length) return byOrderId;
-    const result = await wixData.query('WorkshopParticipants').hasSome('orderId', orderIds).find(SA);
-    for (const p of (result.items || [])) {
-        if (!byOrderId[p.orderId]) byOrderId[p.orderId] = [];
-        byOrderId[p.orderId].push(p);
+    const items = await queryHasSomeAll('WorkshopParticipants', 'orderId', orderIds);
+    for (const p of items) {
+        const orderId = refId(p.orderId);
+        if (!orderId) continue;
+        if (!byOrderId[orderId]) byOrderId[orderId] = [];
+        byOrderId[orderId].push(p);
     }
     return byOrderId;
 }
@@ -823,28 +858,35 @@ function resolveSketchWixFileUrl(sel, productWixImageById = {}) {
     return null;
 }
 
+function isTemporarySketchUrl(url) {
+    return /replicate\.(delivery|com)/i.test(String(url || ''));
+}
+
 function resolveSketchDisplayImage(sel, productWixImageById = {}) {
     const snapshot = parseProductSnapshot(sel?.productSnapshot);
     const candidates = [
         sel?.sketchImage,
+        sel?.sketchWixFileUrl,
         sel?.imageUrl,
         snapshot?.imageUrl,
         snapshot?.image,
+        snapshot?.wixFileUrl,
         getProductWixImageFromMap(productWixImageById, sel?.productId),
     ];
+    let fallback = null;
     for (const url of candidates) {
         const converted = convertWixImageUrl(url, 400, 400, 75);
-        if (converted) return converted;
+        if (!converted) continue;
+        if (!isTemporarySketchUrl(converted)) return converted;
+        if (!fallback) fallback = converted;
     }
-    return null;
+    return fallback;
 }
 
 async function loadProductWixImagesById(productIds) {
-    const uniqueIds = [...new Set((productIds || []).filter(Boolean))];
     const map = {};
-    if (!uniqueIds.length) return map;
-    const result = await wixData.query('bookingProducts').hasSome('_id', uniqueIds).find(SA);
-    for (const product of (result.items || [])) {
+    const products = await queryHasSomeAll('bookingProducts', '_id', productIds);
+    for (const product of products) {
         map[product._id] = {
             image: String(product?.image || '').trim() || null,
             difficulty: parseDifficultyTags(product?.difficulty) || '',

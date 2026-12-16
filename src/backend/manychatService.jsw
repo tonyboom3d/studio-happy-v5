@@ -1079,9 +1079,10 @@ export async function sendOrderConfirmationManyChat(order) {
  * 24h customer-service window. Sets order custom fields (incl. items_line) and
  * triggers WORKSHOP_REMINDER_FLOW_NS (approved WhatsApp template in ManyChat).
  * See jobs.js processCustomerWorkshopReminders for the scheduling/idempotency
- * logic that calls this. Never throws — same contract as
- * sendOrderConfirmationManyChat. Does not gate on marketing consent: this is
- * a transactional reminder for an existing paid order, not a promo.
+ * logic that calls this. Creates the ManyChat contact when none is found
+ * (same findOrCreateSubscriber path as order confirmation). Never throws —
+ * same contract as sendOrderConfirmationManyChat. Does not gate on marketing
+ * consent: this is a transactional reminder for an existing paid order, not a promo.
  */
 export async function sendWorkshopReminderManyChat(order) {
     try {
@@ -1092,7 +1093,10 @@ export async function sendWorkshopReminderManyChat(order) {
             return { sent: false, reason: 'no-phone' };
         }
 
-        const subscriber = await findSubscriber({ email, phone });
+        const { firstName, lastName } = splitName(order?.organizerName);
+        const subscriber = await findOrCreateSubscriber({
+            phone, email, firstName, lastName,
+        });
         if (!subscriber?.id) {
             logManyChatSendError('sendWorkshopReminderManyChat', { order, phone, reason: 'subscriber-not-found' });
             return { sent: false, reason: 'subscriber-not-found' };

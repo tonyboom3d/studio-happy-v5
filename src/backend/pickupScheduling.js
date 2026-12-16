@@ -596,11 +596,17 @@ export async function markAwaitingPickupSketchStatuses(items) {
         .hasSome('_id', ids)
         .limit(ids.length)
         .find(SA);
-    const toUpdate = (found.items || [])
-        .filter((sel) => sel.sketchStatus !== SKETCH_STATUS.COLLECTED)
-        .map((sel) => ({ ...sel, sketchStatus: SKETCH_STATUS.AWAITING_PICKUP, isLocked: true }));
-    if (!toUpdate.length) return;
-    await wixData.bulkUpdate('SketchSelections', toUpdate, SA);
+    const byId = new Map((found.items || []).map((sel) => [sel._id, sel]));
+    for (const id of ids) {
+        const sel = byId.get(id) || await wixData.get('SketchSelections', id, SA);
+        if (!sel || sel.sketchStatus === SKETCH_STATUS.COLLECTED) continue;
+        if (sel.sketchStatus === SKETCH_STATUS.AWAITING_PICKUP && sel.isLocked) continue;
+        await wixData.update('SketchSelections', {
+            ...sel,
+            sketchStatus: SKETCH_STATUS.AWAITING_PICKUP,
+            isLocked: true,
+        }, SA);
+    }
 }
 
 /** Reverts "נאסף" sketches back to "מוכנה לאיסוף" (admin reset of a collected item). */

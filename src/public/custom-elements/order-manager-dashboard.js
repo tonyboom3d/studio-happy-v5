@@ -2784,7 +2784,12 @@ function __wdInjectGlobalAssets() {
             }
             if (order.workshopType === 'tufting' || (!order.workshopType && !isCandlesOrder(order))) {
                 const sketches = sortSketchesByRugIndex(order.sketches || []);
-                return sketches.map((s, idx) => ({ key: `sketch:${s.id}`, label: `שטיח ${idx + 1}`, img: s.img || null }));
+                return sketches.map((s, idx) => ({
+                    key: `sketch:${s.id}`,
+                    label: `שטיח ${idx + 1}`,
+                    img: s.img || null,
+                    sketchStatus: s.status || null,
+                }));
             }
             return [];
         }
@@ -2896,10 +2901,13 @@ function __wdInjectGlobalAssets() {
                 const releasedForPickup = item.collectedVia === 'workshop_day' && prechecked.has(item.key);
                 const isCollected = item.state === 'collected' && !releasedForPickup;
                 const isReady = item.state === 'ready';
-                const checked = !isCollected && (explicitCheck ? prechecked.has(item.key) : isReady);
+                const awaitingNotice = String(item.key || '').startsWith('sketch:')
+                    && (item.sketchStatus === 'ממתינה לאיסוף' || (isReady && !releasedForPickup));
+                const notSelectable = isCollected || awaitingNotice;
+                const checked = !notSelectable && (explicitCheck ? prechecked.has(item.key) : isReady);
                 const badge = isCollected
                     ? '<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-700 border border-emerald-200 whitespace-nowrap">נאסף</span>'
-                    : isReady
+                    : (isReady || awaitingNotice)
                         ? '<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-sky-100 text-sky-800 border border-sky-200 whitespace-nowrap">ממתינה לאיסוף</span>'
                         : '<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-gray-100 text-gray-600 border border-gray-200 whitespace-nowrap">לא סומן</span>';
                 const safeLabel = String(item.label).replace(/'/g, "\\'");
@@ -2908,8 +2916,8 @@ function __wdInjectGlobalAssets() {
                     : `<div class="w-11 h-11 rounded-md border border-dashed border-gray-200 bg-gray-50 shrink-0"></div>`;
                 return `
                     <div class="flex items-center justify-between gap-3 border border-gray-200 rounded-lg p-2.5">
-                        <label class="flex items-center gap-2.5 flex-1 min-w-0 ${isCollected ? 'opacity-50' : 'cursor-pointer'}">
-                            <input type="checkbox" data-pickup-key="${item.key}" data-pickup-label="${safeLabel}" ${isCollected ? 'disabled' : ''} ${checked ? 'checked' : ''} class="w-4 h-4 accent-primary shrink-0">
+                        <label class="flex items-center gap-2.5 flex-1 min-w-0 ${notSelectable ? 'opacity-50' : 'cursor-pointer'}">
+                            <input type="checkbox" data-pickup-key="${item.key}" data-pickup-label="${safeLabel}" ${notSelectable ? 'disabled' : ''} ${checked ? 'checked' : ''} class="w-4 h-4 accent-primary shrink-0" ${awaitingNotice ? 'title="הסקיצה כבר ממתינה לאיסוף"' : ''}>
                             ${thumb}
                             <span class="text-sm font-medium text-gray-800 truncate">${item.label}</span>
                         </label>

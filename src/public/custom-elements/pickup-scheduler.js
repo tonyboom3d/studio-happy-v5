@@ -263,6 +263,16 @@ function formatItemsSummaryLine(summary) {
     return parts.join(' + ');
 }
 
+function readyItemsHtml(summary) {
+    const items = Array.isArray(summary?.items) ? summary.items : [];
+    if (!items.length) return '';
+    return `<div style="display:flex;flex-direction:column;gap:8px;margin-top:10px">${items.map((item) => `
+        <div style="display:flex;align-items:center;gap:10px">
+            ${item.img ? `<img src="${psEsc(item.img)}" alt="" style="width:52px;height:52px;object-fit:cover;border-radius:8px;border:1px solid #e5e7eb;background:#fff">` : ''}
+            <span>${psEsc(item.label || 'פריט')}</span>
+        </div>`).join('')}</div>`;
+}
+
 class PickupScheduler extends HTMLElement {
     static get observedAttributes() { return ['context-data', 'submit-result', 'confirm-result']; }
 
@@ -292,6 +302,7 @@ class PickupScheduler extends HTMLElement {
             <div class="ps-card">
                 <div><strong>מועד האיסוף שנקבע:</strong> ${psEsc(dateLabel)}, ${psEsc(formatSlotTime(appointment.start, appointment.end))}</div>
                 ${itemsLine ? `<div class="ps-items-line">לאיסוף: <strong>${psEsc(itemsLine)}</strong></div>` : ''}
+                ${readyItemsHtml(itemsSummary)}
                 <div class="ps-countdown">${countdownHtml(appointment.start)}</div>
                 <div class="ps-remind">
                     <a href="${psEsc(googleCalendarUrl(appointment, itemsSummary))}" target="_blank" rel="noopener noreferrer">יומן Google</a>

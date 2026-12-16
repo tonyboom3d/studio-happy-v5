@@ -2052,8 +2052,12 @@ export const updateSketchState = webMethod(Permissions.SiteMember, async (orderI
     if (!sel) throw new Error('Sketch not found');
 
     const orderForPickup = await getItemWithRetry('WorkshopOrders', orderId, { callerLabel: 'updateSketchState' });
-    const collected = (orderForPickup?.pickupItems || []).some((item) => item.key === `sketch:${sketchId}` && item.state === 'collected');
-    if (collected) throw new Error('COLLECTED:הפריט נאסף ולא ניתן לשנות את הסטטוס.');
+    const pickupItem = (orderForPickup?.pickupItems || []).find((item) => item.key === `sketch:${sketchId}`);
+    const workshopDayCollected = (pickupItem?.state === 'collected' && pickupItem?.collectedVia === 'workshop_day')
+        || normalizeSketchStatus(sel.sketchStatus) === SKETCH_STATUS.COLLECTED_ON_WORKSHOP_DAY;
+    if (pickupItem?.state === 'collected' && !workshopDayCollected) {
+        throw new Error('COLLECTED:הפריט נאסף ולא ניתן לשנות את הסטטוס.');
+    }
 
     if (options?.expectedUpdatedDate && sel._updatedDate) {
         const expected = new Date(options.expectedUpdatedDate).getTime();
@@ -2067,15 +2071,31 @@ export const updateSketchState = webMethod(Permissions.SiteMember, async (orderI
         throw new Error('AWAITING_VIA_PICKUP:הסטטוס "ממתינה לאיסוף" נקבע רק אחרי שליחת הודעת האיסוף.');
     }
 
+    const tuftingOrder = orderForPickup?.workshopType
+        ? orderForPickup.workshopType === 'tufting'
+        : isTuftingServiceId(orderForPickup?.serviceId);
     if (newStatus === SKETCH_STATUS.COLLECTED_ON_WORKSHOP_DAY) {
-        const tufting = orderForPickup?.workshopType
-            ? orderForPickup.workshopType === 'tufting'
-            : isTuftingServiceId(orderForPickup?.serviceId);
-        if (!tufting) throw new Error('TUFTING_ONLY:הסטטוס "נאסף ביום הסדנה" זמין רק לסדנת טאפטינג.');
+        if (!tuftingOrder) throw new Error('TUFTING_ONLY:הסטטוס "נאסף ביום הסדנה" זמין רק לסדנת טאפטינג.');
         const startMs = orderForPickup?.workshopStart ? new Date(orderForPickup.workshopStart).getTime() : 0;
         if (!startMs || startMs > Date.now()) {
             throw new Error('WORKSHOP_NOT_STARTED:ניתן לסמן "נאסף ביום הסדנה" רק לאחר שהסדנה התחילה.');
         }
+    }
+    const NEAR_END_BLOCKED = new Set([
+        SKETCH_STATUS.OPEN,
+        SKETCH_STATUS.PREPARING,
+        SKETCH_STATUS.READY,
+        SKETCH_STATUS.REJECTED,
+    ]);
+    const endMs = orderForPickup?.workshopEnd ? new Date(orderForPickup.workshopEnd).getTime() : 0;
+    if (tuftingOrder && endMs && Date.now() >= endMs - 30 * 60 * 1000 && NEAR_END_BLOCKED.has(newStatus)) {
+        throw new Error('STATUS_LOCKED_NEAR_END:בחצי השעה שלפני סיום הסדנה ואחריה לא ניתן לבחור בסטטוס הזה.');
+    }
+
+    if (workshopDayCollected && newStatus !== SKETCH_STATUS.COLLECTED_ON_WORKSHOP_DAY && orderForPickup) {
+        const pickupItems = (orderForPickup.pickupItems || []).filter((it) => it.key !== `sketch:${sketchId}`);
+        orderForPickup.pickupItems = pickupItems;
+        await mergePatchWorkshopOrder(orderId, { pickupItems }, 'updateSketchState.clearWorkshopDayCollection');
     }
 
     if (newStatus === SKETCH_STATUS.REJECTED) {

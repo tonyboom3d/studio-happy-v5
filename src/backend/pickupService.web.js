@@ -11,9 +11,16 @@
  */
 import { Permissions, webMethod } from 'wix-web-module';
 import { getItemWithRetry } from 'backend/wixDataRetry.js';
-import { sendPickupReadyManyChat } from 'backend/manychatService.jsw';
+import { sendPickupReadyManyChat, sendPickupItemAddedManyChat } from 'backend/manychatService.jsw';
 import { assertPermission, logOrderAction } from 'backend/dashboardService.web.js';
-import { markCollectedSketchStatuses, markAwaitingPickupSketchStatuses, resetCollectedSketchStatuses } from 'backend/pickupScheduling.js';
+import {
+    markCollectedSketchStatuses,
+    markAwaitingPickupSketchStatuses,
+    resetCollectedSketchStatuses,
+    findUpcomingAppointment,
+    formatPickupSlotLabel,
+    PICKUP_PAGE_URL,
+} from 'backend/pickupScheduling.js';
 import { mergePatchWorkshopOrder } from 'backend/workshopOrderPatch.js';
 
 function normalizeItemsInput(items) {
@@ -58,14 +65,25 @@ export const markReadyForPickup = webMethod(Permissions.SiteMember, async (order
         organizerName: options?.organizerName || order.organizerName,
     };
 
-    const result = await sendPickupReadyManyChat(orderForMessage, requestedItems.map((it) => it.label));
+    const labels = requestedItems.map((it) => it.label);
+    const upcoming = findUpcomingAppointment(order);
+    const viewLink = upcoming && order.pickupToken
+        ? `${PICKUP_PAGE_URL}?orderId=${encodeURIComponent(order._id)}&token=${encodeURIComponent(order.pickupToken)}`
+        : '';
+    const result = upcoming
+        ? await sendPickupItemAddedManyChat(orderForMessage, labels, {
+            slotLabel: formatPickupSlotLabel(upcoming),
+            viewLink,
+        })
+        : await sendPickupReadyManyChat(orderForMessage, labels);
     if (!result?.sent) {
+        const kind = upcoming ? 'סקיצה נוספה לאיסוף' : 'מוכן לאיסוף';
         await logOrderAction(
             orderId,
-            `❌ הודעת "מוכן לאיסוף" (${requestedItems.map((it) => it.label).join(', ')}) לא נשלחה ל-${orderForMessage.organizerPhone || ''} (${result?.reason || 'unknown'}${result?.error ? `: ${result.error}` : ''})`,
+            `❌ הודעת "${kind}" (${labels.join(', ')}) לא נשלחה ל-${orderForMessage.organizerPhone || ''} (${result?.reason || 'unknown'}${result?.error ? `: ${result.error}` : ''})`,
             options?.user,
         );
-        throw new Error(`שליחת הודעת "מוכן לאיסוף" נכשלה (${result?.reason || 'unknown'})`);
+        throw new Error(`שליחת הודעת "${kind}" נכשלה (${result?.reason || 'unknown'})`);
     }
 
     const updates = requestedItems.map((it) => ({
@@ -75,20 +93,27 @@ export const markReadyForPickup = webMethod(Permissions.SiteMember, async (order
         readyAt: now,
         notifiedAt: now,
     }));
-    const pickupItems = mergePickupItems(order.pickupItems, updates);
+    const readyKeys = new Set(requestedItems.map((it) => it.key));
+    const pickupItems = mergePickupItems(order.pickupItems, updates).map((it) => {
+        if (!readyKeys.has(it.key) || it.state !== 'ready') return it;
+        const next = { ...it };
+        delete next.collectedVia;
+        delete next.collectedAt;
+        delete next.collectedBy;
+        return next;
+    });
     // pickupReadyNotifiedAt anchors the 20-day "תיאום איסוף" booking window
     // (see pickupScheduling.js) — refreshed on every new ready-notice.
     await mergePatchWorkshopOrder(orderId, { pickupItems, pickupReadyNotifiedAt: now }, 'pickupService.markReadyForPickup');
     const sketchItems = requestedItems.filter((it) => it.key.startsWith('sketch:'));
     if (sketchItems.length) await markAwaitingPickupSketchStatuses(sketchItems);
 
-    const labels = requestedItems.map((it) => it.label).join(', ');
+    const labelsLine = labels.join(', ');
     const statusNote = sketchItems.length ? ' — סטטוס הסקיצות עודכן ל"ממתינה לאיסוף"' : '';
-    await logOrderAction(
-        orderId,
-        `מוכן לאיסוף: ${labels} — הודעת וואטסאפ נשלחה ל-${orderForMessage.organizerPhone || ''}${statusNote}`,
-        options?.user,
-    );
+    const actionText = upcoming
+        ? `נוספה סקיצה לאיסוף שכבר נקבע (${formatPickupSlotLabel(upcoming)}): ${labelsLine} — הודעת וואטסאפ נשלחה ל-${orderForMessage.organizerPhone || ''}${statusNote}`
+        : `מוכן לאיסוף: ${labelsLine} — הודעת וואטסאפ נשלחה ל-${orderForMessage.organizerPhone || ''}${statusNote}`;
+    await logOrderAction(orderId, actionText, options?.user);
 
     return { success: true, pickupItems };
 });

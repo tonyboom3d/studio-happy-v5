@@ -97,6 +97,28 @@ export function getPickupItemsSummary(order) {
     return { rugs, ceramics, other, total: items.length };
 }
 
+/** Ready items with label + sketch image, so a sketch added later shows on the same link. */
+export async function listPickupReadyItems(order) {
+    const ready = (order?.pickupItems || []).filter((i) => i.state === 'ready');
+    if (!ready.length) return [];
+    let sketches = [];
+    try {
+        const display = await getOrderPickupDisplayItems(order);
+        sketches = display?.sketches || [];
+    } catch (_) {
+        sketches = [];
+    }
+    const imgById = new Map(sketches.map((s) => [s.id, s.img || null]));
+    return ready.map((item) => {
+        const key = String(item.key || '');
+        const sketchId = key.startsWith('sketch:') ? key.slice('sketch:'.length) : '';
+        return {
+            label: item.label || (sketchId ? 'שטיח' : 'פריט'),
+            img: sketchId ? (imgById.get(sketchId) || null) : null,
+        };
+    });
+}
+
 export function formatPickupSlotLabel(appointment) {
     return `${formatDateHe(new Date(appointment.start))}, ${formatTimeHe(appointment.start)}-${formatTimeHe(appointment.end)}`;
 }
@@ -530,7 +552,7 @@ export async function createPickupAppointment(orderId, slotKey) {
         ok: true,
         appointment: newAppointment,
         qrDataUrl,
-        itemsSummary: getPickupItemsSummary(order),
+        itemsSummary: { ...getPickupItemsSummary(order), items: await listPickupReadyItems(order) },
         messageSent: !!customerMsg.sent,
         used: usedCount,
         remaining: Math.max(0, PICKUP_MAX_APPOINTMENTS - usedCount),
@@ -575,7 +597,7 @@ export async function markAwaitingPickupSketchStatuses(items) {
         .limit(ids.length)
         .find(SA);
     const toUpdate = (found.items || [])
-        .filter((sel) => sel.sketchStatus !== SKETCH_STATUS.COLLECTED && sel.sketchStatus !== SKETCH_STATUS.COLLECTED_ON_WORKSHOP_DAY)
+        .filter((sel) => sel.sketchStatus !== SKETCH_STATUS.COLLECTED)
         .map((sel) => ({ ...sel, sketchStatus: SKETCH_STATUS.AWAITING_PICKUP, isLocked: true }));
     if (!toUpdate.length) return;
     await wixData.bulkUpdate('SketchSelections', toUpdate, SA);

@@ -222,6 +222,25 @@ export const PICKUP_READY_META_SAMPLES = {
 };
 
 /**
+ * Extra sketch added to a pickup the customer already booked.
+ * Flow content20260826091942_789880, condition notification_type = pickup_item_added.
+ * Button is a URL to {{pickup_link}}, not "תיאום איסוף".
+ */
+export const PICKUP_ITEM_ADDED_NOTIFICATION_TYPE = 'pickup_item_added';
+export const PICKUP_ITEM_ADDED_META_BODY = `היי {{1}} 🎨
+נוספה סקיצה לאיסוף שכבר קבעת.
+
+סקיצה שנוספה: {{2}}
+מועד האיסוף שנקבע: {{3}}
+
+אין צורך לבחור מועד חדש. הסקיצה מחכה לך באותו איסוף.`;
+export const PICKUP_ITEM_ADDED_META_TO_MANYCHAT = [
+    { metaVar: 1, manyChatField: 'organizer_name', label: 'שם מזמין/ה' },
+    { metaVar: 2, manyChatField: 'pickup_items_line', label: 'סקיצה שנוספה' },
+    { metaVar: 3, manyChatField: 'pickup_slot_label', label: 'מועד האיסוף' },
+];
+
+/**
  * ManyChat custom-field names (must match MC_FIELDS in manychatService.jsw).
  * Use this version when wiring the flow / CMS preview. In the Meta-approved
  * WhatsApp template body, replace each named token with {{1}}…{{2}} per

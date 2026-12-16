@@ -22,6 +22,7 @@ import {
     getPickupScan,
     confirmPickupHandover,
     getPickupItemsSummary,
+    listPickupReadyItems,
     markOrderPickupCollectedByCustomer,
     PICKUP_WINDOW_DAYS,
     PICKUP_MAX_APPOINTMENTS,
@@ -112,7 +113,7 @@ export const getPickupContext = webMethod(Permissions.Anyone, async (orderId, to
         canBook,
         currentAppointment: mapAppointmentForClient(currentAppointment),
         qrDataUrl,
-        itemsSummary: getPickupItemsSummary(order),
+        itemsSummary: { ...getPickupItemsSummary(order), items: await listPickupReadyItems(order) },
         slots: slots.map(mapSlotForClient),
     };
 });

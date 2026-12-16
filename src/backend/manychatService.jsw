@@ -1248,6 +1248,51 @@ export async function sendPickupReadyManyChat(order, itemLabels) {
 }
 
 /**
+ * Customer already has a pickup appointment. Tells them another sketch was
+ * added to that same visit — notification_type 'pickup_item_added' on
+ * content20260826091942_789880. Does not ask them to pick a new time.
+ */
+export async function sendPickupItemAddedManyChat(order, itemLabels, { slotLabel, viewLink } = {}) {
+    try {
+        const phone = normalizeIsraeliPhone(order?.organizerPhone);
+        if (!phone) {
+            logManyChatSendError('sendPickupItemAddedManyChat', { order, reason: 'no-phone' });
+            return { sent: false, reason: 'no-phone' };
+        }
+
+        const { firstName, lastName } = splitName(order?.organizerName);
+        const subscriber = await findOrCreateSubscriber({
+            phone, email: order?.organizerEmail, firstName, lastName,
+        });
+        if (!subscriber?.id) {
+            logManyChatSendError('sendPickupItemAddedManyChat', { order, phone, reason: 'subscriber-not-found' });
+            return { sent: false, reason: 'subscriber-not-found' };
+        }
+
+        const fields = [
+            { name: NOTIFICATION_TYPE_FIELD, value: 'pickup_item_added' },
+            { name: MC_FIELDS.organizerName, value: order?.organizerName },
+            { name: MC_FIELDS.pickupItemsLine, value: (itemLabels || []).join(', ') },
+            { name: MC_FIELDS.pickupItemsCount, value: (itemLabels || []).length },
+            { name: MC_FIELDS.pickupSlotLabel, value: slotLabel || '' },
+            { name: MC_FIELDS.pickupLink, value: viewLink || '' },
+            { name: MC_FIELDS.pickupOrderId, value: order?._id || '' },
+        ];
+        const sending = fields.filter(f => hasManyChatFieldValue(f.value));
+        await setCustomFieldsByName(subscriber.id, sending);
+        await sendFlow(subscriber.id, ORDER_CONFIRMATION_FLOW_NS);
+
+        logManyChatSendSuccess('sendPickupItemAddedManyChat', {
+            order, phone, subscriberId: subscriber.id, notificationType: 'pickup_item_added', fields: sending,
+        });
+        return { sent: true, subscriberId: subscriber.id, addedToExisting: true };
+    } catch (err) {
+        logManyChatSendError('sendPickupItemAddedManyChat', { order, error: err?.message || String(err) });
+        return { sent: false, reason: 'error', error: err?.message || String(err) };
+    }
+}
+
+/**
  * Free-form (NOT a Meta template) reply sent right after the customer books a
  * pickup slot — valid because they just interacted (24h window). Reuses the
  * order-confirmation flow with notification_type 'pickup_scheduled'; the flow

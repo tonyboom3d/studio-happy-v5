@@ -104,6 +104,19 @@
         }
       }
     },
+    "ceramicPhotoService.web.js": {
+      "*": {
+        "siteOwner": {
+          "invoke": true
+        },
+        "siteMember": {
+          "invoke": true
+        },
+        "anonymous": {
+          "invoke": false
+        }
+      }
+    },
     "shiftConfirmService.web.js": {
       "*": {
         "siteOwner": {

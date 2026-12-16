@@ -32,6 +32,11 @@ import {
 } from 'backend/pickupService.web.js';
 
 import {
+    uploadCeramicPhotoFromDashboard,
+    addCeramicPieceFromDashboard,
+} from 'backend/ceramicPhotoService.web.js';
+
+import {
     getStaffAdminData,
     updateEmployeeProfile,
     sendAvailabilityNudge,
@@ -794,6 +799,38 @@ async function handleDashboardAction(dashboardEl, detail) {
 
         break;
 
+    case 'uploadCeramicPhoto':
+
+        try {
+
+            await uploadCeramicPhotoFromDashboard(payload.orderId, payload.itemKey, payload.imageBase64);
+
+        } catch (err) {
+
+            reportCeramicPhotoError(dashboardEl, 'uploadCeramicPhoto', err);
+
+            return;
+
+        }
+
+        break;
+
+    case 'addCeramicPiece':
+
+        try {
+
+            await addCeramicPieceFromDashboard(payload.orderId);
+
+        } catch (err) {
+
+            reportCeramicPhotoError(dashboardEl, 'addCeramicPiece', err);
+
+            return;
+
+        }
+
+        break;
+
     case 'resetCollectedItems':
 
         try {
@@ -947,6 +984,30 @@ function parsePickupError(err) {
     }
 
     return { code: 'GENERIC', message: raw };
+
+}
+
+function reportCeramicPhotoError(dashboardEl, actionType, err) {
+
+    const raw = err?.message || String(err);
+
+    const sep = raw.indexOf(':');
+
+    const rest = sep === -1 ? raw : raw.slice(sep + 1).trim();
+
+    const message = /[\u0590-\u05FF]/.test(rest) ? rest : `העלאת תמונת הקרמיקה נכשלה: ${raw}`;
+
+    console.error(`[order-managment-dashboard-velo] ${actionType} failed:`, raw);
+
+    dashboardEl.setAttribute('action-error', JSON.stringify({
+
+        type: actionType,
+
+        message,
+
+        __ts: Date.now(),
+
+    }));
 
 }
 

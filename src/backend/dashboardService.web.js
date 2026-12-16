@@ -35,6 +35,7 @@ import {
 } from 'backend/whatsappTemplates.js';
 import { reprintCheckinReceipts as reprintCheckinReceiptsCore } from 'backend/checkin/checkinReceipts.js';
 import { uploadBase64ImageToWixMedia } from 'backend/studioUpsell/mediaUpload.js';
+import { mapCeramicPhotosForDashboard } from 'backend/ceramicPhotos/ceramicPhotoSession.js';
 
 const SA = { suppressAuth: true };
 const ORDER_DEBUG_USER_ID = 'e5af95ac-27b1-45e9-9de4-bd89adffc953';
@@ -1599,6 +1600,7 @@ export const getInitialDashboardData = webMethod(Permissions.SiteMember, async (
                 sketches,
                 selectedProducts,
                 pickupItems: Array.isArray(order.pickupItems) ? order.pickupItems : [],
+                ceramicPhotos: mapCeramicPhotosForDashboard(order),
                 pickupReadyNotifiedAt: order.pickupReadyNotifiedAt || null,
                 pickupAppointments: Array.isArray(order.pickupAppointments)
                     ? order.pickupAppointments.map(({ passToken, ...appointment }) => appointment)
@@ -2885,6 +2887,7 @@ async function enrichOrdersIntoDashboardPayload(rawOrders, { typesMap, serviceId
                 sketches,
                 selectedProducts,
                 pickupItems: Array.isArray(order.pickupItems) ? order.pickupItems : [],
+                ceramicPhotos: mapCeramicPhotosForDashboard(order),
                 pickupReadyNotifiedAt: order.pickupReadyNotifiedAt || null,
                 pickupAppointments: Array.isArray(order.pickupAppointments)
                     ? order.pickupAppointments.map(({ passToken, ...appointment }) => appointment)

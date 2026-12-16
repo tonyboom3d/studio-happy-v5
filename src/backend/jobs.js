@@ -11,6 +11,7 @@ import { retryPendingPrintJobs } from 'backend/studioUpsell/printDispatch.js';
 import { retryUnsentPromoCoupons } from 'backend/promoSendDispatch.js';
 import { deleteConversation } from 'backend/openaiService.jsw';
 import { processPickupStaffNotifications } from 'backend/pickupScheduling.js';
+import { processCeramicPhotoNotifications } from 'backend/ceramicPhotos/ceramicPhotoNotify.js';
 import { processCheckinReminders } from 'backend/checkin/checkinReminders.js';
 import { reconcileManualPaymentLinkOrder } from 'backend/manualOrders.js';
 
@@ -106,8 +107,14 @@ export async function processAlertsHourly() {
         return { scanned: 0, sent: 0, skipped: 0, failed: 0 };
     });
 
+    // Ceramics workshop start — WhatsApps the instructor the piece-photo page link.
+    const ceramicPhotoNotifications = await processCeramicPhotoNotifications(new Date()).catch(err => {
+        console.error('[jobs] processCeramicPhotoNotifications failed:', err?.message || err);
+        return { scanned: 0, sent: 0, failed: 0 };
+    });
+
     // console.log('[jobs] processAlertsHourly:', JSON.stringify({ holidays, reminders, confirmations, customerWorkshopReminders, staleEntries, outbox, promoRetries, pickupStaffNotifications }));
-    return { holidays, reminders, confirmations, customerWorkshopReminders, staleEntries, outbox, promoRetries, pickupStaffNotifications };
+    return { holidays, reminders, confirmations, customerWorkshopReminders, staleEntries, outbox, promoRetries, pickupStaffNotifications, ceramicPhotoNotifications };
 }
 
 /** Closes TimeEntries left open longer than TIME_ENTRY_MAX_OPEN_HOURS. */

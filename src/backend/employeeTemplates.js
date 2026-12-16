@@ -157,6 +157,10 @@ export const EMPLOYEE_ACTION_KEYS = {
         label: 'לקוח מגיע לאיסוף פריט בסדנה (תיאום איסוף, אוטומטי)',
         placeholders: ['displayName', 'organizerName', 'organizerPhone', 'pickupItemsLine', 'workshopName', 'date', 'timeWindow'],
     },
+    employee_ceramic_photos: {
+        label: 'קישור לצילום כלי קרמיקה בתחילת סדנה (אוטומטי)',
+        placeholders: ['displayName', 'workshopName', 'date', 'timeWindow', 'photoLink'],
+    },
 };
 
 /** Replaces {{key}} tokens; unknown/missing vars render as empty string. */

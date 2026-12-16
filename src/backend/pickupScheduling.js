@@ -384,7 +384,7 @@ export async function loadOrderByPickupToken(orderId, token) {
 }
 
 /** Employee (preferably a shift manager/owner) assigned to the workshop the appointment falls on. */
-async function pickStaffRecipient(dateKey, workshopTypeId) {
+export async function pickStaffRecipient(dateKey, workshopTypeId) {
     if (!dateKey || !workshopTypeId) return null;
     const result = await wixData.query('ShiftAssignments')
         .eq('dateKey', dateKey)

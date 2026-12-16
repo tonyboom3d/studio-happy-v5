@@ -2774,13 +2774,25 @@ function __wdInjectGlobalAssets() {
         // the backend only persists whatever items the UI sends it.
         function getPickupItemCatalog(order) {
             if (order.workshopType === 'ceramics') {
-                const cups = expandCupSelections(order);
+                // Keys/labels must match backend/ceramicPhotos/ceramicPhotoSession.js listOrderPieces.
+                const photoByKey = {};
+                (order.ceramicPhotos || []).forEach((p) => { photoByKey[p.key] = p; });
+                let cups = expandCupSelections(order);
+                if (!cups.length) {
+                    cups = Array.from({ length: order.rugCount || 0 }, () => ({ img: null, productId: null }));
+                }
                 const seenByProduct = {};
-                return cups.map((cup, idx) => {
+                const base = cups.map((cup) => {
                     const productKey = cup.productId || 'unknown';
                     const n = (seenByProduct[productKey] = (seenByProduct[productKey] || 0) + 1);
-                    return { key: `cup:${productKey}:${n}`, label: `כלי קרמיקה ${idx + 1}`, img: cup.img || null };
+                    return { key: `cup:${productKey}:${n}`, img: cup.img || null };
                 });
+                const extras = (order.ceramicPhotos || []).filter((p) => p.extra).map((p) => ({ key: p.key, img: null }));
+                return [...base, ...extras].map((item, idx) => ({
+                    key: item.key,
+                    label: `כלי קרמיקה ${idx + 1}`,
+                    img: photoByKey[item.key]?.img || item.img || null,
+                }));
             }
             if (order.workshopType === 'tufting' || (!order.workshopType && !isCandlesOrder(order))) {
                 const sketches = sortSketchesByRugIndex(order.sketches || []);
@@ -2802,6 +2814,87 @@ function __wdInjectGlobalAssets() {
                 state: stateByKey[item.key]?.state || 'pending',
                 collectedVia: stateByKey[item.key]?.collectedVia || null,
             }));
+        }
+
+        function buildCeramicPhotosHtml(order, isCancelled) {
+            const pieces = getPickupItemCatalog(order);
+            const cards = pieces.map((piece) => {
+                const src = piece.img ? String(piece.img).replace(/"/g, '&quot;').replace(/'/g, '&#39;') : '';
+                const imgHtml = src
+                    ? `<img src="${src}" class="object-cover w-full h-full">
+                       <button type="button" onclick="openFullscreenImg('${src}')" class="absolute bottom-2 left-2 w-8 h-8 rounded-full bg-white/90 text-gray-800 flex items-center justify-center shadow-md" title="הגדלה"><i class="ph ph-corners-out"></i></button>`
+                    : `<div class="flex flex-col items-center justify-center w-full h-full text-gray-400 bg-gray-100/80"><i class="ph ph-camera text-3xl mb-1 text-gray-300"></i><span class="text-[11px] font-bold">אין תמונה</span></div>`;
+                return `
+                    <div class="bg-white border border-gray-200 rounded-xl p-3 shadow-sm flex flex-col gap-2 w-[200px] shrink-0 snap-start">
+                        <span class="text-xs font-bold text-gray-700">${piece.label}</span>
+                        <div class="relative w-full aspect-square rounded-lg overflow-hidden border border-gray-200 bg-gray-50">${imgHtml}</div>
+                        ${isCancelled ? '' : `<button type="button" onclick="pickCeramicPhoto('${order.id}', '${piece.key}', event)" class="w-full py-1.5 text-xs font-bold rounded-lg border border-purple-200 bg-purple-50 text-purple-700 hover:bg-purple-100 flex items-center justify-center gap-1.5"><i class="ph ph-camera"></i>${piece.img ? 'החלפת תמונה' : 'צילום'}</button>`}
+                    </div>`;
+            }).join('');
+            const addBtn = isCancelled ? '' : `<button type="button" onclick="addCeramicPiece('${order.id}', event)" class="px-3 py-1.5 text-xs font-bold rounded-lg border border-dashed border-purple-300 text-purple-700 hover:bg-purple-50">+ הוספת כלי</button>`;
+            return `
+                <div class="px-8 pt-5 pb-2 w-full">
+                    <div class="flex justify-between items-center mb-4 gap-3">
+                        <h4 class="text-sm font-bold text-gray-800">כלי קרמיקה${pieces.length ? ` <span class="text-gray-500 font-medium">${pieces.filter((p) => p.img).length}/${pieces.length} צולמו</span>` : ''}</h4>
+                        ${addBtn}
+                    </div>
+                    ${pieces.length ? `<div class="flex gap-4 overflow-x-auto hide-scrollbar snap-x pb-4 w-full">${cards}</div>` : `<div class="text-sm text-gray-500 pb-4">אין כלים להזמנה זו.</div>`}
+                </div>`;
+        }
+
+        let __wdCeramicUpload = null;
+
+        function pickCeramicPhoto(orderId, itemKey, event) {
+            if (event) event.stopPropagation();
+            __wdCeramicUpload = { orderId, itemKey };
+            let input = document.getElementById('ceramicPhotoFile');
+            if (!input) {
+                input = document.createElement('input');
+                input.id = 'ceramicPhotoFile';
+                input.type = 'file';
+                input.accept = 'image/jpeg,image/png,image/webp';
+                input.style.display = 'none';
+                input.addEventListener('change', () => onCeramicPhotoFile(input));
+                document.body.appendChild(input);
+            }
+            input.value = '';
+            input.click();
+        }
+
+        async function onCeramicPhotoFile(input) {
+            const file = input?.files?.[0];
+            const ctx = __wdCeramicUpload;
+            __wdCeramicUpload = null;
+            if (!file || !ctx) return;
+            if (!/^image\/(jpeg|png|webp)$/.test(file.type)) {
+                alert('פורמט לא נתמך. יש להעלות JPG, PNG או WEBP.');
+                return;
+            }
+            const order = mockOrders.find((o) => o.id === ctx.orderId);
+            const piece = order ? getPickupItemCatalog(order).find((p) => p.key === ctx.itemKey) : null;
+            if (!order || !piece) return;
+            let dataUrl;
+            try {
+                dataUrl = await compressImageToDataUrl(file);
+            } catch (err) {
+                alert(err?.message || 'שגיאה בעיבוד התמונה.');
+                return;
+            }
+            order.ceramicPhotos = order.ceramicPhotos || [];
+            const prev = order.ceramicPhotos.find((p) => p.key === ctx.itemKey);
+            const hadPhoto = !!prev?.img;
+            if (prev) prev.img = dataUrl;
+            else order.ceramicPhotos.push({ key: ctx.itemKey, img: dataUrl, extra: false });
+            addLog(ctx.orderId, `${hadPhoto ? 'הוחלפה' : 'הועלתה'} תמונת ${piece.label}`);
+            dispatchDashboardAction('uploadCeramicPhoto', { orderId: ctx.orderId, itemKey: ctx.itemKey, imageBase64: dataUrl });
+            rerenderOrderDetails(ctx.orderId);
+        }
+
+        function addCeramicPiece(orderId, event) {
+            if (event) event.stopPropagation();
+            const order = mockOrders.find((o) => o.id === orderId);
+            if (order) addLog(orderId, 'נוסף כלי קרמיקה נוסף להזמנה');
+            dispatchDashboardAction('addCeramicPiece', { orderId });
         }
 
         function getPickupSummary(order) {
@@ -4383,6 +4476,17 @@ function __wdInjectGlobalAssets() {
                     } else {
                         stackedSketchesHtml = '<span class="text-xs text-gray-400">-</span>';
                     }
+                } else if (!isLegacy && isCeramics) {
+                    const pieces = getPickupItemCatalog(o).filter((p) => p.img);
+                    if (pieces.length) {
+                        stackedSketchesHtml = '<div class="flex items-center justify-end -space-x-4 space-x-reverse opacity-90" dir="rtl">';
+                        pieces.slice(0, 5).forEach((piece, idx) => {
+                            stackedSketchesHtml += `<div class="relative w-11 h-11 rounded-lg border-2 border-white shadow-sm overflow-hidden" style="z-index:${10 - idx}"><img src="${String(piece.img).replace(/"/g, '&quot;')}" class="w-full h-full object-cover"></div>`;
+                        });
+                        stackedSketchesHtml += '</div>';
+                    } else {
+                        stackedSketchesHtml = '<span class="text-xs text-gray-400">-</span>';
+                    }
                 } else {
                     stackedSketchesHtml = '<span class="text-xs text-gray-400">-</span>';
                 }
@@ -4444,7 +4548,7 @@ function __wdInjectGlobalAssets() {
                 const orderSketchTotals = getOrderSketchTotals(o);
                 if (o.quoteDetails) {
                     sketchesHtml = buildQuoteDetailsHtml(o);
-                } else if (requiresSketch && !isLegacy && !isCandles && orderSketchTotals.total > 0) {
+                } else if (requiresSketch && !isLegacy && !isCandles && !isCeramics && orderSketchTotals.total > 0) {
                     const existingSketches = sortSketchesByRugIndex(o.sketches || []);
                     sketchesHtml = `
                         <div class="px-8 pt-5 pb-2 w-full">
@@ -4641,11 +4745,13 @@ function __wdInjectGlobalAssets() {
                     } else {
                         sketchesHtml = `<div class="p-8 pb-4 text-sm text-gray-500 flex items-center gap-2"><i class="ph ph-info text-xl text-gray-400"></i> אין עדיין כוסות שנבחרו.</div>`;
                     }
+                } else if (isCeramics && !isLegacy) {
+                    sketchesHtml = buildCeramicPhotosHtml(o, isCancelled);
                 } else {
                     sketchesHtml = `<div class="p-8 pb-4 text-sm text-gray-500 flex items-center gap-2"><i class="ph ph-info text-xl text-gray-400"></i> אין עדיין סקיצות שנבחרו.</div>`;
                 }
                 innerContent += sketchesHtml;
-                if (requiresSketch && !isLegacy && !isCandles && !isCancelled) {
+                if (requiresSketch && !isLegacy && !isCandles && !isCeramics && !isCancelled) {
                     innerContent += buildSketchUploadStatusHtml(o);
                 }
 
@@ -6201,6 +6307,8 @@ window.openRescheduleRejectModal = openRescheduleRejectModal;
 window.confirmRescheduleReject = confirmRescheduleReject;
 window.toggleInstructorsTooltip = toggleInstructorsTooltip;
 window.openPickupModal = openPickupModal;
+window.pickCeramicPhoto = pickCeramicPhoto;
+window.addCeramicPiece = addCeramicPiece;
 window.openPickupQueueOrder = openPickupQueueOrder;
 window.copyPromoCouponTag = copyPromoCouponTag;
 window.confirmSendPickupReady = confirmSendPickupReady;

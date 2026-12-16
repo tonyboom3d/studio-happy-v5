@@ -1819,7 +1819,7 @@ class EmployeePortal extends HTMLElement {
         system.push({
             id: 'dyn-rules',
             title: 'כללי הגשת זמינות',
-            body: `📋 ניתן להגיש זמינות בכל עת לימים עתידיים בטווח החודשים הפתוחים. מינימום ${rules.requiredShiftsPerWeek} משמרות בשבוע, אורך משמרת מינימלי ${rules.minShiftHours} שעות. שעות פעילות: ${rules.shiftMinTime}–${rules.shiftMaxTime}.`,
+            body: `📋 ניתן להגיש זמינות בכל עת לימים עתידיים בטווח החודשים הפתוחים. מינימום ${rules.requiredShiftsPerWeek} משמרות בשבוע, אורך משמרת מינימלי ${rules.minShiftHours} שעות. שעות פעילות: ${rules.shiftMinTime}–${rules.shiftMaxTime}. לפני הגשת משמרות בימים א׳–ה׳ יש להשלים את דרישת הסופ"ש החודשית (ימי שישי ושבת).`,
         });
 
         if (viewInfo && !viewInfo.quota.met) {
@@ -1841,7 +1841,7 @@ class EmployeePortal extends HTMLElement {
             personal.push({
                 id: `dyn-weekend-${viewInfo.monthKey}`,
                 title: 'דרישת סופ"ש',
-                body: `⚠️ טרם מולאה דרישת סופ"ש ל${monthTitle(viewInfo.monthKey)} — ${parts.join(', ')}.`,
+                body: `⚠️ טרם מולאה דרישת סופ"ש ל${monthTitle(viewInfo.monthKey)} — ${parts.join(', ')}.${viewInfo.weekendGate && !viewInfo.weekendGate.met ? ' עד להשלמתה לא ניתן להגיש משמרות בימים א׳–ה׳ באותו חודש.' : ''}`,
             });
         }
 
@@ -2043,6 +2043,31 @@ class EmployeePortal extends HTMLElement {
 
     _monthInfo(monthKey) {
         return (this._data.months || []).find(m => m.monthKey === monthKey) || null;
+    }
+
+    /** Mirrors the server weekend gate: Sun–Thu shifts need the month's Fri/Sat minimum met (existing + this selection). */
+    _weekendGateMessage(shifts) {
+        const byMonth = {};
+        for (const { date } of shifts) {
+            const monthKey = date.slice(0, 7);
+            const dow = new Date(`${date}T00:00:00Z`).getUTCDay();
+            const b = byMonth[monthKey] || (byMonth[monthKey] = { weekday: false, fri: new Set(), sat: new Set() });
+            if (dow === 5) b.fri.add(date);
+            else if (dow === 6) b.sat.add(date);
+            else b.weekday = true;
+        }
+        for (const [monthKey, b] of Object.entries(byMonth)) {
+            const gate = this._monthInfo(monthKey)?.weekendGate;
+            if (!b.weekday || !gate) continue;
+            const friMissing = Math.max(0, gate.fridays.missing - b.fri.size);
+            const satMissing = Math.max(0, gate.saturdays.missing - b.sat.size);
+            if (!friMissing && !satMissing) continue;
+            const parts = [];
+            if (friMissing) parts.push(`ימי שישי ${friMissing}`);
+            if (satMissing) parts.push(`ימי שבת ${satMissing}`);
+            return `לא ניתן להגיש משמרות בימים א׳–ה׳ ל${monthTitle(monthKey)} לפני השלמת דרישת סופ"ש. חסרים: ${parts.join(', ')}. אפשר להוסיף אותם באותה הגשה.`;
+        }
+        return '';
     }
 
     _submissionByDate() {
@@ -3573,6 +3598,11 @@ class EmployeePortal extends HTMLElement {
                         }
                         shifts.push({ date, startTime, endTime });
                     }
+                }
+                const gateMsg = this._weekendGateMessage(shifts);
+                if (gateMsg) {
+                    this._toast(gateMsg, 'error');
+                    return;
                 }
                 this._submitting = true;
                 this._busy = dayOffDates.length && shifts.length

@@ -41,6 +41,8 @@ import { initiateAdminOtp } from 'backend/bookingService.web.js';
 
 import { authentication } from 'wix-members-frontend';
 
+import wixLocation from 'wix-location';
+
 const DASHBOARD_ELEMENT_ID = '#workshopsDashboard1';
 
 const VELO_DEBUG_BUILD = '2026-07-28-staff-tab-v2';
@@ -441,6 +443,22 @@ async function handleDashboardAction(dashboardEl, detail) {
     }
 
     switch (type) {
+
+    case 'logout':
+
+        try {
+
+            await authentication.logout();
+
+        } catch (err) {
+
+            console.error('[order-managment-dashboard-velo] logout failed:', err?.message || err);
+
+        }
+
+        wixLocation.to(wixLocation.url);
+
+        return;
 
     case 'refresh':
 

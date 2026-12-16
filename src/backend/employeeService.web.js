@@ -32,6 +32,7 @@ import {
     getRequiredShiftsPerWeek,
     evaluateQuota,
     evaluateWeekendCompliance,
+    evaluateWeekendGate,
     evaluatePeriodQuota,
     getUpcomingPeriods,
     validateSubmission,
@@ -404,6 +405,7 @@ function buildMonthsSummary(role, settings, submissions, now, vacations) {
     return openMonths.map(monthKey => {
         const quota = evaluateQuota(role, settings, monthKey, subsForRules, vacations);
         const weekend = evaluateWeekendCompliance(role, settings, monthKey, subsForRules, vacations);
+        const weekendGate = evaluateWeekendGate(role, settings, monthKey, subsForRules, vacations, now);
         const isCurrent = monthKey === toMonthKey(now);
 
         // Submission is open for every future day in the visible range.
@@ -420,6 +422,7 @@ function buildMonthsSummary(role, settings, submissions, now, vacations) {
             windowB: { start: periodB.start, end: periodB.end, deadline: periodB.deadline.toISOString(), open: true },
             quota,
             weekend,
+            weekendGate,
             // Consolidated progress-bar payload: three components summing to 100%.
             progress: {
                 shifts: {

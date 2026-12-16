@@ -1,4 +1,4 @@
-import { trkState, renderAssignBar } from './trackerView.js';
+import { trkState, renderAssignBar, fitKeys, selectionItems } from './trackerView.js';
 
 /** Repaints only the selection bar (checkbox state is already live in the DOM). */
 function paintBar(ce) {
@@ -42,18 +42,31 @@ export function handleTrackerClick(ce, action, target) {
             return true;
         case 'admin-trk-assign-confirm': {
             if (!d?.permissions?.manageScheduling || !st.empId || !st.sel.size) return true;
-            const byDate = {};
-            for (const k of st.sel) {
-                const [dateKey, typeId] = k.split('|');
-                (byDate[dateKey] = byDate[dateKey] || []).push(typeId);
-            }
-            const items = Object.entries(byDate).sort().map(([dateKey, workshopTypeIds]) => ({ dateKey, workshopTypeIds }));
+            const emp = (d.employees || []).find(e => e.id === st.empId);
+            if (!emp) return true;
+            const items = selectionItems(d, emp, st.sel);
             st.sel.clear();
             st.confirm = false;
             ce._startBusy('מצרף לסדנאות…');
             ce._dispatch('adminAssignBatch', { employeeId: st.empId, items, notify: st.notify });
             return true;
         }
+        case 'admin-trk-mark-fit': {
+            const emp = (d?.employees || []).find(e => e.id === st.empId);
+            if (!emp) return true;
+            for (const k of fitKeys(d, emp)) st.sel.add(k);
+            st.confirm = false;
+            ce.render();
+            return true;
+        }
+        case 'admin-trk-day-filter':
+            st.dayFilter = target.dataset.val || '';
+            ce.render();
+            return true;
+        case 'admin-trk-emp-filter':
+            st.empFilter = target.dataset.val || '';
+            ce.render();
+            return true;
         case 'admin-trk-ws':
         case 'admin-trk-notify':
             return true; // handled on change
@@ -76,6 +89,11 @@ export function handleTrackerChange(ce, input) {
     }
     if (action === 'admin-trk-notify') {
         st.notify = !!input.checked;
+        return true;
+    }
+    if (action === 'admin-trk-slots') {
+        st.showSlots = !!input.checked;
+        ce.render();
         return true;
     }
     return false;

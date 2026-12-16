@@ -389,6 +389,32 @@ function countBlockedDaysInWeek(weekStart, isBlocked) {
 }
 
 /**
+ * Distinct submitted days: a day with several slots (morning + evening…)
+ * counts once. Returns the slot classes per day, plus per-week day counts
+ * (`aeCountByWeek` = days having an afternoon/evening slot).
+ */
+function tallyWeeks(allSubmissions) {
+    const slotsByDate = {};
+    for (const s of (allSubmissions || [])) {
+        if (s.status === SUBMISSION_STATUS.REJECTED) continue;
+        const dateKey = s.dateKey || toDateKey(s.date);
+        if (!dateKey) continue;
+        if (!slotsByDate[dateKey]) slotsByDate[dateKey] = new Set();
+        slotsByDate[dateKey].add(classifyShiftSlot(dateKey, s.startTime));
+    }
+    const countByWeek = {};
+    const aeCountByWeek = {};
+    for (const [dateKey, slots] of Object.entries(slotsByDate)) {
+        const weekStart = getWeekStart(dateKey);
+        countByWeek[weekStart] = (countByWeek[weekStart] || 0) + 1;
+        if (slots.has('afternoon') || slots.has('evening')) {
+            aeCountByWeek[weekStart] = (aeCountByWeek[weekStart] || 0) + 1;
+        }
+    }
+    return { slotsByDate, countByWeek, aeCountByWeek };
+}
+
+/**
  * Weekly quota status for every Sun–Sat week overlapping `monthKey`.
  * `allSubmissions` should be the employee's non-rejected rows across the
  * whole open range (not just this month) so weeks straddling a month
@@ -402,19 +428,7 @@ function countBlockedDaysInWeek(weekStart, isBlocked) {
 export function evaluateQuota(profile, settings, monthKey, allSubmissions, vacations) {
     const requiredPerWeek = getRequiredShiftsPerWeek(profile, settings);
     const requiredAePerWeek = getRequiredAfternoonEveningPerWeek(profile, settings);
-    const countByWeek = {};
-    const aeCountByWeek = {};
-    for (const s of (allSubmissions || [])) {
-        if (s.status === SUBMISSION_STATUS.REJECTED) continue;
-        const dateKey = s.dateKey || toDateKey(s.date);
-        if (!dateKey) continue;
-        const weekStart = getWeekStart(dateKey);
-        countByWeek[weekStart] = (countByWeek[weekStart] || 0) + 1;
-        const slot = classifyShiftSlot(dateKey, s.startTime);
-        if (slot === 'afternoon' || slot === 'evening') {
-            aeCountByWeek[weekStart] = (aeCountByWeek[weekStart] || 0) + 1;
-        }
-    }
+    const { countByWeek, aeCountByWeek } = tallyWeeks(allSubmissions);
     const isBlocked = buildBlockedDayChecker(vacations, getClosedHolidayDates(settings));
     const weeks = getWeeksInMonth(monthKey).map(weekStart => {
         const weekEnd = getWeekEnd(weekStart);
@@ -453,19 +467,7 @@ export function evaluateQuota(profile, settings, monthKey, allSubmissions, vacat
 export function evaluatePeriodQuota(profile, settings, period, allSubmissions, vacations) {
     const requiredPerWeek = getRequiredShiftsPerWeek(profile, settings);
     const requiredAePerWeek = getRequiredAfternoonEveningPerWeek(profile, settings);
-    const countByWeek = {};
-    const aeCountByWeek = {};
-    for (const s of (allSubmissions || [])) {
-        if (s.status === SUBMISSION_STATUS.REJECTED) continue;
-        const dateKey = s.dateKey || toDateKey(s.date);
-        if (!dateKey) continue;
-        const weekStart = getWeekStart(dateKey);
-        countByWeek[weekStart] = (countByWeek[weekStart] || 0) + 1;
-        const slot = classifyShiftSlot(dateKey, s.startTime);
-        if (slot === 'afternoon' || slot === 'evening') {
-            aeCountByWeek[weekStart] = (aeCountByWeek[weekStart] || 0) + 1;
-        }
-    }
+    const { countByWeek, aeCountByWeek } = tallyWeeks(allSubmissions);
     const isBlocked = buildBlockedDayChecker(vacations, getClosedHolidayDates(settings));
 
     const weekStarts = [];
@@ -510,12 +512,7 @@ export function evaluateWeekendCompliance(profile, settings, monthKey, allSubmis
     const [y, m] = monthKey.split('-').map(Number);
     const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
     const isBlocked = buildBlockedDayChecker(vacations, getClosedHolidayDates(settings));
-    const submittedByDate = {};
-    for (const s of (allSubmissions || [])) {
-        if (s.status === SUBMISSION_STATUS.REJECTED) continue;
-        const dk = s.dateKey || toDateKey(s.date);
-        if (dk) submittedByDate[dk] = s;
-    }
+    const { slotsByDate } = tallyWeeks(allSubmissions);
 
     let fridaySubmitted = 0, saturdaySubmitted = 0, fridayExempt = 0, saturdayExempt = 0;
     let fridayMorningSubmitted = 0, fridayAfternoonSubmitted = 0;
@@ -524,18 +521,17 @@ export function evaluateWeekendCompliance(profile, settings, monthKey, allSubmis
         const dow = new Date(Date.UTC(y, m - 1, day)).getUTCDay(); // 5=Friday, 6=Saturday
         if (dow !== 5 && dow !== 6) continue;
         const exempt = isBlocked(dateKey);
-        const sub = submittedByDate[dateKey];
+        const slots = slotsByDate[dateKey];
         if (dow === 5) {
             if (exempt) fridayExempt++;
-            else if (sub) {
+            else if (slots) {
                 fridaySubmitted++;
-                const slot = classifyShiftSlot(dateKey, sub.startTime);
-                if (slot === 'morning') fridayMorningSubmitted++;
-                else fridayAfternoonSubmitted++;
+                if (slots.has('morning')) fridayMorningSubmitted++;
+                if ([...slots].some(sl => sl !== 'morning')) fridayAfternoonSubmitted++;
             }
         } else {
             if (exempt) saturdayExempt++;
-            else if (sub) saturdaySubmitted++;
+            else if (slots) saturdaySubmitted++;
         }
     }
 
@@ -568,6 +564,40 @@ export function evaluateWeekendCompliance(profile, settings, monthKey, allSubmis
 }
 
 /**
+ * Friday/Saturday minimum that must be satisfied before Sun–Thu shifts of
+ * `monthKey` can be submitted. Same counts as `evaluateWeekendCompliance`,
+ * but each requirement is capped to what is still reachable (submitted +
+ * future days that are not blocked/full/vacation), so nobody gets locked
+ * out by days that already passed or are closed.
+ */
+export function evaluateWeekendGate(profile, settings, monthKey, allSubmissions, vacations, now = new Date()) {
+    const compliance = evaluateWeekendCompliance(profile, settings, monthKey, allSubmissions, vacations);
+    const { slotsByDate } = tallyWeeks(allSubmissions);
+    const [y, m] = monthKey.split('-').map(Number);
+    const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const todayKey = toDateKey(now);
+    const isBlocked = buildBlockedDayChecker(vacations, getClosedHolidayDates(settings));
+    const unavailable = new Set([...(settings.blockedDates || []), ...(settings.fullDates || [])]);
+
+    let openFridays = 0, openSaturdays = 0;
+    for (let day = 1; day <= daysInMonth; day++) {
+        const dow = new Date(Date.UTC(y, m - 1, day)).getUTCDay();
+        if (dow !== 5 && dow !== 6) continue;
+        const dateKey = `${monthKey}-${String(day).padStart(2, '0')}`;
+        if (dateKey <= todayKey || slotsByDate[dateKey] || isBlocked(dateKey) || unavailable.has(dateKey)) continue;
+        if (dow === 5) openFridays++; else openSaturdays++;
+    }
+
+    const gateFor = (part, open) => {
+        const required = Math.min(part.required, part.submitted + open);
+        return { required, submitted: part.submitted, missing: Math.max(0, required - part.submitted) };
+    };
+    const fridays = gateFor(compliance.fridays, openFridays);
+    const saturdays = gateFor(compliance.saturdays, openSaturdays);
+    return { fridays, saturdays, met: fridays.missing === 0 && saturdays.missing === 0 };
+}
+
+/**
  * Validates a batch of new shifts. Pure — caller supplies existing rows.
  *
  * @param {Array<{date: string, startTime: string, endTime: string}>} shifts   new shifts ('YYYY-MM-DD')
@@ -595,14 +625,8 @@ export function validateSubmission(shifts, profile, settings, existing, opts = {
 
     // Quota per week must account for shifts already submitted, so
     // bonus/full-day gating is evaluated per the specific week of each shift.
-    const existingByWeek = {};
-    for (const s of (existing || [])) {
-        if (s.status === SUBMISSION_STATUS.REJECTED) continue;
-        const dk = s.dateKey || toDateKey(s.date);
-        if (!dk) continue;
-        const weekStart = getWeekStart(dk);
-        existingByWeek[weekStart] = (existingByWeek[weekStart] || 0) + 1;
-    }
+    const existingByWeek = tallyWeeks(existing).countByWeek; // distinct days per week
+    const accepted = []; // batch shifts that passed every per-shift rule (feeds the weekend gate)
     const requiredPerWeek = getRequiredShiftsPerWeek(profile, settings);
     const openMonths = new Set(getOpenMonthKeys(settings, now));
     const holidayByDate = {};
@@ -692,7 +716,47 @@ export function validateSubmission(shifts, profile, settings, existing, opts = {
             errors.push({ date: dateKey, code: 'DAY_FULL', message: `תאריך ${dateKey} מאויש — פתוח רק לעובדים שעמדו במכסה השבועית.` });
             continue;
         }
+        accepted.push({ dateKey, startTime });
+    }
+
+    if (!managerOverride) {
+        errors.push(...checkWeekendGate(accepted, profile, settings, existing, opts.vacations, now));
     }
 
     return { ok: errors.length === 0, errors };
+}
+
+const isWeekendKey = (dateKey) => {
+    const [y, m, d] = dateKey.split('-').map(Number);
+    const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+    return dow === 5 || dow === 6;
+};
+
+/**
+ * Weekend gate: Sun–Thu shifts in a month are accepted only once that
+ * month's Friday/Saturday minimum is met by existing rows + this batch.
+ * Friday/Saturday-only batches always pass, so the minimum can be filled first.
+ */
+function checkWeekendGate(accepted, profile, settings, existing, vacations, now) {
+    const errors = [];
+    const months = [...new Set(accepted.filter(a => !isWeekendKey(a.dateKey)).map(a => a.dateKey.slice(0, 7)))];
+    for (const monthKey of months) {
+        const combined = [
+            ...(existing || []).filter(s => s.status !== SUBMISSION_STATUS.REJECTED),
+            ...accepted.map(a => ({ status: SUBMISSION_STATUS.SUBMITTED, dateKey: a.dateKey, startTime: a.startTime })),
+        ];
+        const gate = evaluateWeekendGate(profile, settings, monthKey, combined, vacations, now);
+        if (gate.met) continue;
+        const [y, m] = monthKey.split('-');
+        const missing = [];
+        if (gate.fridays.missing) missing.push(`ימי שישי ${gate.fridays.missing}`);
+        if (gate.saturdays.missing) missing.push(`ימי שבת ${gate.saturdays.missing}`);
+        errors.push({
+            date: null,
+            code: 'WEEKEND_MIN_REQUIRED',
+            monthKey,
+            message: `לא ניתן להגיש משמרות בימים א׳–ה׳ ל-${m}/${y} לפני השלמת דרישת סופ"ש. חסרים: ${missing.join(', ')}. אפשר להגיש אותם באותה הגשה.`,
+        });
+    }
+    return errors;
 }

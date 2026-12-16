@@ -76,6 +76,7 @@ export const getScheduleRange = webMethod(Permissions.SiteMember, async (fromKey
             endTime: s.endTime || '',
             status: s.status,
             managerOverride: !!s.managerOverride,
+            byManager: !!s.submittedByName,
             workType: normalizeWorkType(s.workType),
             assignedTypeIds,
         };

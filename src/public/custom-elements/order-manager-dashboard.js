@@ -46,15 +46,23 @@ var __wdTemplateHtml = `
                 <span class="wd-header-btn-text">תבניות הודעה</span>
             </button>
             <div class="wd-header-divider h-6 w-px bg-gray-200"></div>
-            <div class="flex items-center gap-2 cursor-pointer hover:bg-gray-50 p-1.5 rounded-lg transition-colors">
-                <div id="headerUserInitials" class="w-8 h-8 rounded-full bg-gradient-to-tr from-indigo-500 to-purple-500 text-white flex items-center justify-center font-bold text-sm shadow-sm">
-                    ?
+            <div class="relative">
+                <div id="headerUserMenuTrigger" onclick="toggleHeaderUserMenu(event)" class="flex items-center gap-2 cursor-pointer hover:bg-gray-50 p-1.5 rounded-lg transition-colors">
+                    <div id="headerUserInitials" class="w-8 h-8 rounded-full bg-gradient-to-tr from-indigo-500 to-purple-500 text-white flex items-center justify-center font-bold text-sm shadow-sm">
+                        ?
+                    </div>
+                    <div class="wd-header-user-text text-right">
+                        <p id="headerUserName" class="text-sm font-semibold leading-tight">משתמש/ת</p>
+                        <p id="headerUserRole" class="text-xs text-gray-500 leading-tight"></p>
+                    </div>
+                    <i class="wd-header-user-text ph ph-caret-down text-gray-400 text-xs"></i>
                 </div>
-                <div class="wd-header-user-text text-right">
-                    <p id="headerUserName" class="text-sm font-semibold leading-tight">משתמש/ת</p>
-                    <p id="headerUserRole" class="text-xs text-gray-500 leading-tight"></p>
+                <div id="headerUserMenu" class="hidden absolute left-0 top-full mt-2 w-44 bg-white rounded-lg shadow-lg border border-gray-200 py-1 z-50">
+                    <button onclick="logoutFromDashboard()" class="w-full text-right px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 transition-colors flex items-center gap-2">
+                        <i class="ph ph-sign-out text-base"></i>
+                        <span>התנתק</span>
+                    </button>
                 </div>
-                <i class="wd-header-user-text ph ph-caret-down text-gray-400 text-xs"></i>
             </div>
         </div>
     </header>
@@ -1744,6 +1752,30 @@ function __wdInjectGlobalAssets() {
                 bubbles: true,
                 composed: true,
             }));
+        }
+
+        /** Toggles the header user dropdown (logout menu) open/closed. */
+        function toggleHeaderUserMenu(event) {
+            if (event) event.stopPropagation();
+            const menu = document.getElementById('headerUserMenu');
+            if (!menu) return;
+            menu.classList.toggle('hidden');
+        }
+
+        function __wdCloseHeaderUserMenuOnOutsideClick(event) {
+            const menu = document.getElementById('headerUserMenu');
+            const trigger = document.getElementById('headerUserMenuTrigger');
+            if (!menu || menu.classList.contains('hidden')) return;
+            if (menu.contains(event.target) || (trigger && trigger.contains(event.target))) return;
+            menu.classList.add('hidden');
+        }
+        document.addEventListener('click', __wdCloseHeaderUserMenuOnOutsideClick);
+
+        /** Logs the current user out — dispatched to Velo, which calls wix-members-frontend authentication.logout(). */
+        function logoutFromDashboard() {
+            const menu = document.getElementById('headerUserMenu');
+            if (menu) menu.classList.add('hidden');
+            dispatchDashboardAction('logout', {});
         }
 
         function formatLastDataRefreshLabel(date) {
@@ -6068,6 +6100,8 @@ window.openFullscreenImg = openFullscreenImg;
 window.openNoteModal = openNoteModal;
 window.openTemplateEditor = openTemplateEditor;
 window.openTemplatesManager = openTemplatesManager;
+window.toggleHeaderUserMenu = toggleHeaderUserMenu;
+window.logoutFromDashboard = logoutFromDashboard;
 window.openWaModal = openWaModal;
 window.reprintCheckinReceipts = reprintCheckinReceipts;
 window.refreshDashboard = refreshDashboard;

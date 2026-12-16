@@ -53,6 +53,10 @@ export const EMPLOYEE_ACTION_KEYS = {
         label: 'תזכורת דדליין הגשת זמינות (אוטומטי)',
         placeholders: ['displayName', 'daysUntilDeadline', 'periodStart', 'periodEnd', 'quotaSubmitted', 'quotaRequired', 'portalLink'],
     },
+    employee_weekend_requirement_reminder: {
+        label: 'תזכורת דרישת סופ"ש (שישי/שבת) — חוסם הגשת משמרות א׳–ה׳ (אוטומטי)',
+        placeholders: ['displayName', 'daysUntilDeadline', 'weekendSummary', 'portalLink'],
+    },
     employee_preworkshop_confirm: {
         label: 'אישור הגעה לפני סדנה (תזכורת שלב 1/2)',
         placeholders: ['prefix', 'displayName', 'workshopName', 'date', 'timeSuffix', 'confirmLink'],

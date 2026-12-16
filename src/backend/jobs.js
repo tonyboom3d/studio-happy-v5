@@ -1,4 +1,5 @@
 import wixData from 'wix-data';
+import { fetchCashierStatuses } from 'backend/upgradePaymentSync.js';
 import { toDateKey } from 'backend/availabilityRules.js';
 import { runScheduling, processOfferEscalation } from 'backend/schedulingEngine.js';
 import { processDeadlineReminders, processConfirmations } from 'backend/shiftConfirmations.js';
@@ -137,7 +138,6 @@ function buildFailedUpgradeFields(sel) {
     return {
         upgradePaymentStatus: 'failed',
         requestedCanvasSize: null,
-        upgradePaymentId: null,
         upgradePaymentRequestedAt: null,
         canvasSize: '60x60',
         previousCanvasSize: sel.previousCanvasSize || '60x60',
@@ -148,8 +148,8 @@ function buildFailedUpgradeFields(sel) {
  * Scheduled job (configured in jobs.config to run hourly).
  *
  * Finds 90cm upgrade records still stuck in 'pending-payment-approval' more
- * than an hour after the charge attempt and marks them failed. canvasSize is
- * already stored as 60x60 until payment succeeds — this clears stale flags.
+ * than an hour after the charge attempt. A paid cashier transaction is marked
+ * paid; a still-open one is left alone; anything else is marked failed.
  *
  * This is the safety net in case the Wix Pay backend event (onPaymentUpdate)
  * never arrives (e.g. user abandoned the payment window).
@@ -162,8 +162,29 @@ export async function expireStuckUpgradePayments() {
         .lt('upgradePaymentRequestedAt', oneHourAgo)
         .find(SA);
 
+    let cashier = new Map();
+    if (result.items.length) {
+        try {
+            const oldest = Math.min(...result.items.map(s => new Date(s.upgradePaymentRequestedAt).getTime()));
+            cashier = await fetchCashierStatuses(oldest);
+        } catch (e) {
+            console.error('[jobs] cashier lookup failed:', e?.message || e);
+        }
+    }
+
     let reverted = 0;
     for (const sel of result.items) {
+        const cs = cashier.get(sel.upgradePaymentId);
+        if (cs === 'paid') {
+            await wixData.update('SketchSelections', {
+                ...sel,
+                upgradePaymentStatus: 'paid',
+                canvasSize: '90x90',
+                requestedCanvasSize: null,
+            }, SA);
+            continue;
+        }
+        if (cs === 'pending') continue;
         await wixData.update('SketchSelections', {
             ...sel,
             ...buildFailedUpgradeFields(sel),

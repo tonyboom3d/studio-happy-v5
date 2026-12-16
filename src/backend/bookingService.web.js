@@ -653,7 +653,6 @@ function buildFailedUpgradeFields(sel) {
     return {
         upgradePaymentStatus: 'failed',
         requestedCanvasSize: null,
-        upgradePaymentId: null,
         upgradePaymentRequestedAt: null,
         canvasSize: '60x60',
         previousCanvasSize: sel.previousCanvasSize || '60x60',

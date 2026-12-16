@@ -188,7 +188,6 @@ function handleSketchUpgradePayment(event) {
                 } else {
                     patch.upgradePaymentStatus = 'failed';
                     patch.requestedCanvasSize = null;
-                    patch.upgradePaymentId = null;
                     patch.upgradePaymentRequestedAt = null;
                     patch.canvasSize = '60x60';
                     patch.previousCanvasSize = sel.previousCanvasSize || '60x60';

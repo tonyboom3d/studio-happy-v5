@@ -14,10 +14,11 @@ import {
     markPromoCouponSent,
 } from 'backend/promoCouponService.js';
 import { sendTuftingPromoCouponEmail } from 'backend/promoEmailService.js';
-import { SKETCH_STATUS, SKETCH_STATUSES, normalizeSketchStatus, isLockedStatus } from 'backend/sketchStatus.js';
+import { SKETCH_STATUS, SKETCH_STATUSES, normalizeSketchStatus, isLockedStatus, isPreparedSketchStatus } from 'backend/sketchStatus.js';
 import { PERMISSION_KEYS, PERMISSION_DEFAULTS, refId } from 'backend/staffRoles.js';
 import { getItemWithRetry } from 'backend/wixDataRetry.js';
-import { TUFTING_SERVICE_IDS, getSketchUploadWindowState } from 'backend/sketchEditingPolicy.js';
+import { mergePatchWorkshopOrder } from 'backend/workshopOrderPatch.js';
+import { TUFTING_SERVICE_IDS, getSketchUploadWindowState, isTuftingServiceId } from 'backend/sketchEditingPolicy.js';
 import { toDateKey } from 'backend/availabilityRules.js';
 import { canonicalSessionKey } from 'backend/schedulingEngine.js';
 import { cancelRescheduleRequest as cancelRescheduleRequestCore } from 'backend/rescheduleService.web.js';
@@ -1528,7 +1529,7 @@ export const getInitialDashboardData = webMethod(Permissions.SiteMember, async (
                     // sketches.length only reflects selections created so far.
                     totalSketchesNeeded += Math.max(sketches.length, order.rugCount || 0);
                     sketchesSelected += sketches.filter(s => !!s.img).length;
-                    sketchesReady += sketches.filter(s => s.status === SKETCH_STATUS.READY || s.status === SKETCH_STATUS.READY_FOR_PICKUP).length;
+                    sketchesReady += sketches.filter(s => isPreparedSketchStatus(s.status)).length;
                 }
             }
 
@@ -2062,6 +2063,21 @@ export const updateSketchState = webMethod(Permissions.SiteMember, async (orderI
         }
     }
 
+    if (newStatus === SKETCH_STATUS.AWAITING_PICKUP) {
+        throw new Error('AWAITING_VIA_PICKUP:הסטטוס "ממתינה לאיסוף" נקבע רק אחרי שליחת הודעת האיסוף.');
+    }
+
+    if (newStatus === SKETCH_STATUS.COLLECTED_ON_WORKSHOP_DAY) {
+        const tufting = orderForPickup?.workshopType
+            ? orderForPickup.workshopType === 'tufting'
+            : isTuftingServiceId(orderForPickup?.serviceId);
+        if (!tufting) throw new Error('TUFTING_ONLY:הסטטוס "נאסף ביום הסדנה" זמין רק לסדנת טאפטינג.');
+        const startMs = orderForPickup?.workshopStart ? new Date(orderForPickup.workshopStart).getTime() : 0;
+        if (!startMs || startMs > Date.now()) {
+            throw new Error('WORKSHOP_NOT_STARTED:ניתן לסמן "נאסף ביום הסדנה" רק לאחר שהסדנה התחילה.');
+        }
+    }
+
     if (newStatus === SKETCH_STATUS.REJECTED) {
         const updated = await wixData.update('SketchSelections', {
             ...sel,
@@ -2089,7 +2105,21 @@ export const updateSketchState = webMethod(Permissions.SiteMember, async (orderI
         isLocked: isLockedStatus(newStatus),
     }, SA);
 
-    await logSketchOrderAction(orderId, sel, `סטטוס שונה ל"${newStatus}"`, options?.user);
+    if (newStatus === SKETCH_STATUS.COLLECTED_ON_WORKSHOP_DAY && orderForPickup) {
+        const key = `sketch:${sketchId}`;
+        const rugNum = sel.rugIndex != null && sel.rugIndex !== '' ? Number(sel.rugIndex) + 1 : null;
+        const label = rugNum ? `שטיח ${rugNum}` : 'שטיח';
+        const now = new Date().toISOString();
+        const byKey = new Map((orderForPickup.pickupItems || []).map((it) => [it.key, it]));
+        const prev = byKey.get(key) || {};
+        byKey.set(key, { ...prev, key, label: prev.label || label, state: 'collected', collectedAt: now, collectedVia: 'workshop_day' });
+        await mergePatchWorkshopOrder(orderId, { pickupItems: [...byKey.values()] }, 'updateSketchState.collectedOnWorkshopDay');
+    }
+
+    const statusLog = newStatus === SKETCH_STATUS.COLLECTED_ON_WORKSHOP_DAY
+        ? `סטטוס שונה ל"${newStatus}" — הפריט סומן כנאסף ביום הסדנה`
+        : `סטטוס שונה ל"${newStatus}"`;
+    await logSketchOrderAction(orderId, sel, statusLog, options?.user);
 
     const [participantsByOrderId, orderRecord, productWixImageById] = await Promise.all([
         loadParticipantsForOrders([orderId]),
@@ -2765,7 +2795,7 @@ async function enrichOrdersIntoDashboardPayload(rawOrders, { typesMap, serviceId
                 } else if (typeInfo.requiresSketch) {
                     totalSketchesNeeded += Math.max(sketches.length, order.rugCount || 0);
                     sketchesSelected += sketches.filter((s) => !!s.img).length;
-                    sketchesReady += sketches.filter((s) => s.status === SKETCH_STATUS.READY || s.status === SKETCH_STATUS.READY_FOR_PICKUP).length;
+                    sketchesReady += sketches.filter((s) => isPreparedSketchStatus(s.status)).length;
                 }
             }
 

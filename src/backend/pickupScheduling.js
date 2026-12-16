@@ -561,6 +561,26 @@ export async function markCollectedSketchStatuses(items) {
     await wixData.bulkUpdate('SketchSelections', toUpdate, SA);
 }
 
+/** After the pickup WhatsApp is sent, tufting sketches move to "ממתינה לאיסוף". */
+export async function markAwaitingPickupSketchStatuses(items) {
+    const ids = [...new Set((items || [])
+        .map((item) => String(item?.key || ''))
+        .filter((key) => key.startsWith('sketch:'))
+        .map((key) => key.slice('sketch:'.length))
+        .filter(Boolean))];
+    if (!ids.length) return;
+
+    const found = await wixData.query('SketchSelections')
+        .hasSome('_id', ids)
+        .limit(ids.length)
+        .find(SA);
+    const toUpdate = (found.items || [])
+        .filter((sel) => sel.sketchStatus !== SKETCH_STATUS.COLLECTED && sel.sketchStatus !== SKETCH_STATUS.COLLECTED_ON_WORKSHOP_DAY)
+        .map((sel) => ({ ...sel, sketchStatus: SKETCH_STATUS.AWAITING_PICKUP, isLocked: true }));
+    if (!toUpdate.length) return;
+    await wixData.bulkUpdate('SketchSelections', toUpdate, SA);
+}
+
 /** Reverts "נאסף" sketches back to "מוכנה לאיסוף" (admin reset of a collected item). */
 export async function resetCollectedSketchStatuses(items) {
     const ids = [...new Set((items || [])
@@ -575,7 +595,7 @@ export async function resetCollectedSketchStatuses(items) {
         .limit(ids.length)
         .find(SA);
     const toUpdate = (found.items || [])
-        .filter((sel) => sel.sketchStatus === SKETCH_STATUS.COLLECTED)
+        .filter((sel) => sel.sketchStatus === SKETCH_STATUS.COLLECTED || sel.sketchStatus === SKETCH_STATUS.COLLECTED_ON_WORKSHOP_DAY)
         .map((sel) => ({ ...sel, sketchStatus: SKETCH_STATUS.READY_FOR_PICKUP, isLocked: true }));
     if (!toUpdate.length) return;
     await wixData.bulkUpdate('SketchSelections', toUpdate, SA);

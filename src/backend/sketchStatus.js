@@ -12,6 +12,8 @@ export const SKETCH_STATUS = {
     PREPARING: 'בהכנה',
     READY: 'מוכנה',
     READY_FOR_PICKUP: 'מוכנה לאיסוף',
+    AWAITING_PICKUP: 'ממתינה לאיסוף',
+    COLLECTED_ON_WORKSHOP_DAY: 'נאסף ביום הסדנה',
     COLLECTED: 'נאסף',
     REJECTED: 'לא מאושרת לביצוע',
 };
@@ -36,7 +38,18 @@ export function isLockedStatus(status) {
     return normalized === SKETCH_STATUS.READY
         || normalized === SKETCH_STATUS.PREPARING
         || normalized === SKETCH_STATUS.READY_FOR_PICKUP
+        || normalized === SKETCH_STATUS.AWAITING_PICKUP
+        || normalized === SKETCH_STATUS.COLLECTED_ON_WORKSHOP_DAY
         || normalized === SKETCH_STATUS.COLLECTED;
+}
+
+/** Counts toward the dashboard "מוכנה" progress (prepared, waiting, or taken on the workshop day). */
+export function isPreparedSketchStatus(status) {
+    const normalized = normalizeSketchStatus(status);
+    return normalized === SKETCH_STATUS.READY
+        || normalized === SKETCH_STATUS.READY_FOR_PICKUP
+        || normalized === SKETCH_STATUS.AWAITING_PICKUP
+        || normalized === SKETCH_STATUS.COLLECTED_ON_WORKSHOP_DAY;
 }
 
 /** Statuses where the customer is allowed to (re-)select a sketch. */

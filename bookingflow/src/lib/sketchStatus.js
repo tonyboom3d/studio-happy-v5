@@ -8,6 +8,9 @@ export const SKETCH_STATUS = {
   PREPARING: 'בהכנה',
   READY: 'מוכנה',
   READY_FOR_PICKUP: 'מוכנה לאיסוף',
+  AWAITING_PICKUP: 'ממתינה לאיסוף',
+  COLLECTED_ON_WORKSHOP_DAY: 'נאסף ביום הסדנה',
+  COLLECTED: 'נאסף',
   REJECTED: 'לא מאושרת לביצוע',
 };
 
@@ -30,7 +33,10 @@ export function isLockedStatus(status) {
   const normalized = normalizeSketchStatus(status);
   return normalized === SKETCH_STATUS.READY
     || normalized === SKETCH_STATUS.PREPARING
-    || normalized === SKETCH_STATUS.READY_FOR_PICKUP;
+    || normalized === SKETCH_STATUS.READY_FOR_PICKUP
+    || normalized === SKETCH_STATUS.AWAITING_PICKUP
+    || normalized === SKETCH_STATUS.COLLECTED_ON_WORKSHOP_DAY
+    || normalized === SKETCH_STATUS.COLLECTED;
 }
 
 /** True if any selection in the list is locked (בהכנה / מוכנה). */
@@ -127,6 +133,9 @@ export function computeLockedCatalogCounts(sketches) {
 
 export function getSketchStatusLabel(status) {
   const normalized = normalizeSketchStatus(status);
+  if (normalized === SKETCH_STATUS.COLLECTED_ON_WORKSHOP_DAY) return 'נאסף ביום הסדנה';
+  if (normalized === SKETCH_STATUS.COLLECTED) return 'נאסף';
+  if (normalized === SKETCH_STATUS.AWAITING_PICKUP) return 'ממתינה לאיסוף';
   if (normalized === SKETCH_STATUS.READY_FOR_PICKUP) return 'מוכנה לאיסוף';
   if (normalized === SKETCH_STATUS.READY) return 'מוכנה';
   if (normalized === SKETCH_STATUS.PREPARING) return 'בהכנה';
@@ -136,6 +145,9 @@ export function getSketchStatusLabel(status) {
 
 export function getSketchStatusShortLabel(status) {
   const normalized = normalizeSketchStatus(status);
+  if (normalized === SKETCH_STATUS.COLLECTED_ON_WORKSHOP_DAY) return 'נאסף ביום הסדנה';
+  if (normalized === SKETCH_STATUS.COLLECTED) return 'נאסף';
+  if (normalized === SKETCH_STATUS.AWAITING_PICKUP) return 'ממתינה לאיסוף';
   if (normalized === SKETCH_STATUS.READY_FOR_PICKUP) return 'סקיצה מוכנה לאיסוף';
   if (normalized === SKETCH_STATUS.READY) return 'סקיצה מוכנה';
   if (normalized === SKETCH_STATUS.PREPARING) return 'סקיצה בהכנה';
@@ -145,6 +157,9 @@ export function getSketchStatusShortLabel(status) {
 
 export function getSketchStatusBadgeStyle(status) {
   const normalized = normalizeSketchStatus(status);
+  if (normalized === SKETCH_STATUS.COLLECTED_ON_WORKSHOP_DAY) return { bg: 'bg-emerald-100', text: 'text-emerald-800' };
+  if (normalized === SKETCH_STATUS.COLLECTED) return { bg: 'bg-emerald-100', text: 'text-emerald-700' };
+  if (normalized === SKETCH_STATUS.AWAITING_PICKUP) return { bg: 'bg-sky-100', text: 'text-sky-800' };
   if (normalized === SKETCH_STATUS.READY_FOR_PICKUP) return { bg: 'bg-amber-100', text: 'text-amber-800' };
   if (normalized === SKETCH_STATUS.READY) return { bg: 'bg-green-100', text: 'text-green-700' };
   if (normalized === SKETCH_STATUS.PREPARING) return { bg: 'bg-blue-100', text: 'text-blue-700' };

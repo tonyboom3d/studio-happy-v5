@@ -13,7 +13,7 @@ import { Permissions, webMethod } from 'wix-web-module';
 import { getItemWithRetry } from 'backend/wixDataRetry.js';
 import { sendPickupReadyManyChat } from 'backend/manychatService.jsw';
 import { assertPermission, logOrderAction } from 'backend/dashboardService.web.js';
-import { markCollectedSketchStatuses, resetCollectedSketchStatuses } from 'backend/pickupScheduling.js';
+import { markCollectedSketchStatuses, markAwaitingPickupSketchStatuses, resetCollectedSketchStatuses } from 'backend/pickupScheduling.js';
 import { mergePatchWorkshopOrder } from 'backend/workshopOrderPatch.js';
 
 function normalizeItemsInput(items) {
@@ -79,10 +79,14 @@ export const markReadyForPickup = webMethod(Permissions.SiteMember, async (order
     // pickupReadyNotifiedAt anchors the 20-day "תיאום איסוף" booking window
     // (see pickupScheduling.js) — refreshed on every new ready-notice.
     await mergePatchWorkshopOrder(orderId, { pickupItems, pickupReadyNotifiedAt: now }, 'pickupService.markReadyForPickup');
+    const sketchItems = requestedItems.filter((it) => it.key.startsWith('sketch:'));
+    if (sketchItems.length) await markAwaitingPickupSketchStatuses(sketchItems);
 
+    const labels = requestedItems.map((it) => it.label).join(', ');
+    const statusNote = sketchItems.length ? ' — סטטוס הסקיצות עודכן ל"ממתינה לאיסוף"' : '';
     await logOrderAction(
         orderId,
-        `מוכן לאיסוף: ${requestedItems.map((it) => it.label).join(', ')} — הודעת וואטסאפ נשלחה ל-${orderForMessage.organizerPhone || ''}`,
+        `מוכן לאיסוף: ${labels} — הודעת וואטסאפ נשלחה ל-${orderForMessage.organizerPhone || ''}${statusNote}`,
         options?.user,
     );
 

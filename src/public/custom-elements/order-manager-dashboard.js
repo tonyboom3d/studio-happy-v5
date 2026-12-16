@@ -1893,6 +1893,20 @@ function __wdInjectGlobalAssets() {
             return typeof end === 'number' && Date.now() >= end;
         }
 
+        function workshopHasStarted(workshop) {
+            return !!workshop && typeof workshop.startTimestamp === 'number' && Date.now() >= workshop.startTimestamp;
+        }
+
+        function isTuftingOrder(order) {
+            if (!order) return false;
+            if (order.workshopType) return order.workshopType === 'tufting';
+            return !isCandlesOrder(order);
+        }
+
+        function isPreparedSketchStatus(status) {
+            return status === 'מוכנה' || status === 'מוכנה לאיסוף' || status === 'ממתינה לאיסוף' || status === 'נאסף ביום הסדנה';
+        }
+
         function workshopHasKnownEnd(workshop) {
             return typeof workshop?.endTimestamp === 'number'
                 || !!(workshop?.endTime && workshop?.time);
@@ -2647,7 +2661,7 @@ function __wdInjectGlobalAssets() {
         function getOrderSketchTotals(order) {
             const sketches = order.sketches || [];
             const total = Math.max(sketches.length, order.rugCount || 0);
-            const ready = sketches.filter(s => s.status === 'מוכנה' || s.status === 'מוכנה לאיסוף').length;
+            const ready = sketches.filter(s => isPreparedSketchStatus(s.status)).length;
             const selected = sketches.filter(s => !!s.img).length;
             return {
                 total,
@@ -2761,8 +2775,9 @@ function __wdInjectGlobalAssets() {
         let currentPickupOrderId = null;
         let pendingPickupReadyItems = [];
         let pendingPickupCollect = null; // { orderId, items }
+        let pickupModalPrecheckedKeys = null;
 
-        function openPickupModal(orderId) {
+        function openPickupModal(orderId, options) {
             if (!hasDashboardPermission('sendWhatsApp')) {
                 alert('אין לך הרשאה לניהול איסוף פריטים.');
                 return;
@@ -2775,6 +2790,7 @@ function __wdInjectGlobalAssets() {
                 return;
             }
             currentPickupOrderId = orderId;
+            pickupModalPrecheckedKeys = Array.isArray(options?.precheckedKeys) ? options.precheckedKeys : null;
             renderPickupModalBody(order, workshop);
             openModal('pickupModal');
         }
@@ -2816,7 +2832,9 @@ function __wdInjectGlobalAssets() {
                     ${renderPickupAppointmentInfo(order)}
                 `;
             }
-            const items = getPickupItemsState(order);
+            const explicitCheck = Array.isArray(pickupModalPrecheckedKeys);
+            const prechecked = new Set(pickupModalPrecheckedKeys || []);
+            const items = getPickupItemsState(order).filter((item) => !explicitCheck || item.state !== 'collected' || prechecked.has(item.key));
             const list = document.getElementById('pickupItemsList');
             if (!list) return;
             if (!items.length) {
@@ -2826,10 +2844,11 @@ function __wdInjectGlobalAssets() {
             list.innerHTML = items.map(item => {
                 const isCollected = item.state === 'collected';
                 const isReady = item.state === 'ready';
+                const checked = !isCollected && (explicitCheck ? prechecked.has(item.key) : isReady);
                 const badge = isCollected
                     ? '<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-700 border border-emerald-200 whitespace-nowrap">נאסף</span>'
                     : isReady
-                        ? '<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-700 border border-amber-200 whitespace-nowrap">ממתין לאיסוף</span>'
+                        ? '<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-sky-100 text-sky-800 border border-sky-200 whitespace-nowrap">ממתינה לאיסוף</span>'
                         : '<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-gray-100 text-gray-600 border border-gray-200 whitespace-nowrap">לא סומן</span>';
                 const safeLabel = String(item.label).replace(/'/g, "\\'");
                 const thumb = item.img
@@ -2838,7 +2857,7 @@ function __wdInjectGlobalAssets() {
                 return `
                     <div class="flex items-center justify-between gap-3 border border-gray-200 rounded-lg p-2.5">
                         <label class="flex items-center gap-2.5 flex-1 min-w-0 ${isCollected ? 'opacity-50' : 'cursor-pointer'}">
-                            <input type="checkbox" data-pickup-key="${item.key}" data-pickup-label="${safeLabel}" ${isCollected ? 'disabled' : ''} ${isReady ? 'checked' : ''} class="w-4 h-4 accent-primary shrink-0">
+                            <input type="checkbox" data-pickup-key="${item.key}" data-pickup-label="${safeLabel}" ${isCollected ? 'disabled' : ''} ${checked ? 'checked' : ''} class="w-4 h-4 accent-primary shrink-0">
                             ${thumb}
                             <span class="text-sm font-medium text-gray-800 truncate">${item.label}</span>
                         </label>
@@ -2876,8 +2895,23 @@ function __wdInjectGlobalAssets() {
                 return;
             }
             const items = pendingPickupReadyItems;
-            markSelectedSketchesReadyForPickup(order, items);
-            addLog(order.id, `מוכן לאיסוף: ${items.map(i => i.label).join(', ')} — הודעת וואטסאפ נשלחה ל-${order.organizerPhone || ''}`);
+            const sketchItems = items.filter((item) => String(item.key || '').startsWith('sketch:'));
+            markSelectedSketchesAwaitingPickup(order, sketchItems);
+            const labels = items.map(i => i.label).join(', ');
+            const statusNote = sketchItems.length ? ' — סטטוס הסקיצות עודכן ל"ממתינה לאיסוף"' : '';
+            addLog(order.id, `מוכן לאיסוף: ${labels} — הודעת וואטסאפ נשלחה ל-${order.organizerPhone || ''}${statusNote}`);
+            const nowIso = new Date().toISOString();
+            order.pickupItems = order.pickupItems || [];
+            items.forEach((item) => {
+                const prev = order.pickupItems.find((pi) => pi.key === item.key);
+                if (prev) {
+                    prev.state = 'ready';
+                    prev.readyAt = nowIso;
+                    prev.label = item.label || prev.label;
+                } else {
+                    order.pickupItems.push({ key: item.key, label: item.label, state: 'ready', readyAt: nowIso });
+                }
+            });
             dispatchDashboardAction('markReadyForPickup', {
                 orderId: order.id,
                 items,
@@ -2885,6 +2919,7 @@ function __wdInjectGlobalAssets() {
                 organizerName: order.organizerName,
             });
             pendingPickupReadyItems = [];
+            pickupModalPrecheckedKeys = null;
             closeModal('pickupConfirmModal');
             closeModal('pickupModal');
             reopenOrderDetailRow(order.id, order.workshopId);
@@ -4359,15 +4394,23 @@ function __wdInjectGlobalAssets() {
                         const statusColors = {
                             'מוכנה': 'bg-green-100 text-green-700 border-green-200',
                             'מוכנה לאיסוף': 'bg-amber-100 text-amber-800 border-amber-300',
+                            'ממתינה לאיסוף': 'bg-sky-100 text-sky-800 border-sky-200',
+                            'נאסף ביום הסדנה': 'bg-emerald-100 text-emerald-800 border-emerald-200',
                             'בהכנה': 'bg-orange-100 text-orange-700 border-orange-200',
                             'פתוח לשינויים': 'bg-gray-100 text-gray-700 border-gray-200',
                             'לא מאושרת לביצוע': 'bg-red-100 text-red-700 border-red-300 font-bold'
                         };
-                        const sketchCollected = (o.pickupItems || []).some(pi => pi.key === `sketch:${s.id}` && pi.state === 'collected');
-                        const badgeClass = sketchCollected
+                        const collectedOnWorkshopDay = s.status === 'נאסף ביום הסדנה';
+                        const sketchCollected = collectedOnWorkshopDay || s.status === 'נאסף' || (o.pickupItems || []).some(pi => pi.key === `sketch:${s.id}` && pi.state === 'collected');
+                        const badgeClass = collectedOnWorkshopDay
+                            ? statusColors['נאסף ביום הסדנה']
+                            : sketchCollected
                             ? 'bg-emerald-100 text-emerald-700 border-emerald-200'
                             : (statusColors[s.status] || 'bg-gray-100 text-gray-700 border-gray-200');
-                        const statusLabel = sketchCollected ? 'נאסף' : s.status;
+                        const statusLabel = collectedOnWorkshopDay ? 'נאסף ביום הסדנה' : (sketchCollected ? 'נאסף' : s.status);
+                        const sketchWorkshop = mockWorkshops.find(w => w.id === o.workshopId);
+                        const showSameDayStatus = isTuftingOrder(o) && (workshopHasStarted(sketchWorkshop) || collectedOnWorkshopDay);
+                        const showReadyForPickupStatus = workshopHasEnded(sketchWorkshop) || s.status === 'מוכנה לאיסוף';
                         const sketchNum = getSketchDisplayNumber(s, idx);
                         const sketchLabel = getSketchGroupLabel(s, idx, o);
                         const childBadge = buildChildSketchBadge(s);
@@ -4425,12 +4468,14 @@ function __wdInjectGlobalAssets() {
                                 </div>
                                 <div class="z-10">
                                     ${sketchCollected
-                                        ? `<select disabled class="compact-input w-full py-1.5 text-xs bg-emerald-50 font-medium text-emerald-800 pointer-events-none" title="הפריט נאסף"><option selected>נאסף</option></select>`
+                                        ? `<select disabled class="compact-input w-full py-1.5 text-xs bg-emerald-50 font-medium text-emerald-800 pointer-events-none" title="הפריט נאסף"><option selected>${statusLabel}</option></select>`
                                         : `<select onchange="updateSketchStatus('${o.id}', '${s.id}', this.value, this)" class="compact-input w-full py-1.5 text-xs bg-gray-50 font-medium ${(isCancelled||!canEditSketchStatus)?'pointer-events-none':''}" ${(isCancelled||!canEditSketchStatus)?'disabled':''} title="${!canEditSketchStatus?'אין לך הרשאה לעדכן סטטוס סקיצה':''}">
                                         <option value="פתוח לשינויים" ${s.status==='פתוח לשינויים'?'selected':''}>פתוח לשינויים</option>
                                         <option value="בהכנה" ${s.status==='בהכנה'?'selected':''}>בהכנה</option>
                                         <option value="מוכנה" ${s.status==='מוכנה'?'selected':''}>מוכנה</option>
-                                        ${(workshopHasEnded(mockWorkshops.find(w => w.id === o.workshopId)) || s.status==='מוכנה לאיסוף') ? `<option value="מוכנה לאיסוף" ${s.status==='מוכנה לאיסוף'?'selected':''}>מוכנה לאיסוף</option>` : ''}
+                                        ${showReadyForPickupStatus ? `<option value="מוכנה לאיסוף" ${s.status==='מוכנה לאיסוף'?'selected':''}>מוכנה לאיסוף</option>` : ''}
+                                        ${s.status==='ממתינה לאיסוף' ? `<option value="ממתינה לאיסוף" selected>ממתינה לאיסוף</option>` : ''}
+                                        ${showSameDayStatus ? `<option value="נאסף ביום הסדנה" ${s.status==='נאסף ביום הסדנה'?'selected':''}>נאסף ביום הסדנה</option>` : ''}
                                         <option value="לא מאושרת לביצוע" ${s.status==='לא מאושרת לביצוע'?'selected':''} ${!canRejectSketchStatus?'disabled':''}>לא מאושרת לביצוע</option>
                                     </select>`}
                                 </div>
@@ -4979,6 +5024,19 @@ function __wdInjectGlobalAssets() {
                     return;
                 }
             }
+            if (newStatus === 'נאסף ביום הסדנה') {
+                const workshop = mockWorkshops.find(w => w.id === order?.workshopId);
+                if (!isTuftingOrder(order) || !workshopHasStarted(workshop)) {
+                    alert('ניתן לסמן "נאסף ביום הסדנה" רק בסדנת טאפטינג אחרי שהסדנה התחילה.');
+                    if (selectElement) renderCurrentSketchStatusSelect(selectElement, orderId, sketchId);
+                    return;
+                }
+            }
+            if (newStatus === 'ממתינה לאיסוף') {
+                alert('הסטטוס "ממתינה לאיסוף" נקבע רק אחרי שליחת הודעת האיסוף.');
+                if (selectElement) renderCurrentSketchStatusSelect(selectElement, orderId, sketchId);
+                return;
+            }
             if (newStatus === 'לא מאושרת לביצוע') {
                 if (!hasDashboardPermission('rejectSketchStatus')) {
                     alert('אין לך הרשאה לסמן סקיצה כ"לא מאושרת לביצוע".');
@@ -5041,7 +5099,7 @@ function __wdInjectGlobalAssets() {
             const w = mockWorkshops.find(x => x.id === currentWorkshopId);
             let readySum = 0;
             mockOrders.filter(o => o.workshopId === w.id).forEach(o => {
-                if(o.sketches) readySum += o.sketches.filter(s => s.status === 'מוכנה' || s.status === 'מוכנה לאיסוף').length;
+                if(o.sketches) readySum += o.sketches.filter(s => isPreparedSketchStatus(s.status)).length;
             });
             w.sketchesReady = readySum;
 
@@ -5268,7 +5326,7 @@ function __wdInjectGlobalAssets() {
             const w = mockWorkshops.find(x => x.id === currentWorkshopId);
             let readySum = 0;
             mockOrders.filter(o => o.workshopId === w.id).forEach(o => {
-                if(o.sketches) readySum += o.sketches.filter(s => s.status === 'מוכנה' || s.status === 'מוכנה לאיסוף').length;
+                if(o.sketches) readySum += o.sketches.filter(s => isPreparedSketchStatus(s.status)).length;
             });
             w.sketchesReady = readySum;
 
@@ -5290,13 +5348,23 @@ function __wdInjectGlobalAssets() {
             
             const expectedUpdatedDate = sketch.updatedDate || null;
             sketch.status = newStatus;
-            addLog(orderId, `${formatSketchLogContext(order, sketch)} — סטטוס עודכן ל: ${newStatus}`);
+            if (newStatus === 'נאסף ביום הסדנה') {
+                const key = `sketch:${sketchId}`;
+                order.pickupItems = order.pickupItems || [];
+                const prev = order.pickupItems.find((pi) => pi.key === key);
+                if (prev) prev.state = 'collected';
+                else order.pickupItems.push({ key, label: formatSketchLogContext(order, sketch), state: 'collected', collectedVia: 'workshop_day' });
+            }
+            const statusLog = newStatus === 'נאסף ביום הסדנה'
+                ? `${formatSketchLogContext(order, sketch)} — סטטוס עודכן ל: ${newStatus} — הפריט סומן כנאסף ביום הסדנה`
+                : `${formatSketchLogContext(order, sketch)} — סטטוס עודכן ל: ${newStatus}`;
+            addLog(orderId, statusLog);
             dispatchDashboardAction('updateSketchState', { orderId, sketchId, newStatus, expectedUpdatedDate });
             
             const w = mockWorkshops.find(x => x.id === currentWorkshopId);
             let readySum = 0;
             mockOrders.filter(o => o.workshopId === w.id).forEach(o => {
-                if(o.sketches) readySum += o.sketches.filter(s => s.status === 'מוכנה' || s.status === 'מוכנה לאיסוף').length;
+                if(o.sketches) readySum += o.sketches.filter(s => isPreparedSketchStatus(s.status)).length;
             });
             w.sketchesReady = readySum;
 
@@ -5307,57 +5375,26 @@ function __wdInjectGlobalAssets() {
                 row.classList.remove('hidden');
                 icon.classList.add('-rotate-90');
             }
-            maybePromptPickupReadyMessage(order, newStatus);
-        }
-
-        /**
-         * When the last tufting sketch becomes "מוכנה לאיסוף", ask whether to
-         * send the existing pickup WhatsApp (executeSendPickupReady).
-         * "מוכנה" stays the prepared/locked status and does not open this popup.
-         */
-        function maybePromptPickupReadyMessage(order, newStatus) {
-            if (newStatus !== 'מוכנה לאיסוף' || !order) return;
-            if (order.workshopType && order.workshopType !== 'tufting') return;
-            if (!hasDashboardPermission('sendWhatsApp')) return;
-            const sketches = order.sketches || [];
-            const needed = Math.max(sketches.length, Number(order.rugCount) || 0);
-            if (!sketches.length || sketches.length < needed) return;
-            if (!sketches.every((s) => s.status === 'מוכנה לאיסוף')) return;
-            const workshop = mockWorkshops.find((w) => w.id === order.workshopId);
-            if (!workshop || Date.now() < getWorkshopEndTimestamp(workshop)) return;
-            const pending = getPickupItemsState(order).filter((item) => item.state === 'pending');
-            if (!pending.length) return;
-            currentPickupOrderId = order.id;
-            pendingPickupReadyItems = pending.map((item) => ({ key: item.key, label: item.label }));
-            const textEl = document.getElementById('pickupConfirmText');
-            if (textEl) {
-                textEl.textContent = 'כל הסקיצות בהזמנה מוכנות לאיסוף - האם לשלוח הודעה לאיסוף ללקוח?';
+            if (newStatus === 'מוכנה לאיסוף' && isTuftingOrder(order) && hasDashboardPermission('sendWhatsApp')) {
+                openPickupModal(orderId, { precheckedKeys: [`sketch:${sketchId}`] });
             }
-            openModal('pickupConfirmModal');
         }
 
-        /** Pickup-send path: selected sketch items become "מוכנה לאיסוף" without re-opening the confirm popup. */
-        function markSelectedSketchesReadyForPickup(order, items) {
+        /** After the pickup WhatsApp is sent, checked tufting sketches become "ממתינה לאיסוף". Persisted by markReadyForPickup. */
+        function markSelectedSketchesAwaitingPickup(order, items) {
             (items || []).forEach((item) => {
                 const key = String(item.key || '');
                 if (!key.startsWith('sketch:')) return;
                 const sketchId = key.slice('sketch:'.length);
                 const sketch = (order.sketches || []).find((s) => s.id === sketchId);
-                if (!sketch || sketch.status === 'מוכנה לאיסוף') return;
-                const expectedUpdatedDate = sketch.updatedDate || null;
-                sketch.status = 'מוכנה לאיסוף';
-                dispatchDashboardAction('updateSketchState', {
-                    orderId: order.id,
-                    sketchId,
-                    newStatus: 'מוכנה לאיסוף',
-                    expectedUpdatedDate,
-                });
+                if (!sketch || sketch.status === 'ממתינה לאיסוף' || sketch.status === 'נאסף' || sketch.status === 'נאסף ביום הסדנה') return;
+                sketch.status = 'ממתינה לאיסוף';
             });
             const workshop = mockWorkshops.find((w) => w.id === order.workshopId);
             if (!workshop) return;
             let readySum = 0;
             mockOrders.filter((o) => o.workshopId === workshop.id).forEach((o) => {
-                if (o.sketches) readySum += o.sketches.filter((s) => s.status === 'מוכנה' || s.status === 'מוכנה לאיסוף').length;
+                if (o.sketches) readySum += o.sketches.filter((s) => isPreparedSketchStatus(s.status)).length;
             });
             workshop.sketchesReady = readySum;
         }

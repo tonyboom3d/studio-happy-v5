@@ -112,16 +112,20 @@ function issuedPromoCouponCode(row) {
     if (!mapped || mapped.status !== 'issued' || !mapped.code) return null;
     return String(mapped.code);
 }
-function convertWixImageUrl(wixUrl, width = 400, height = 400, quality = 80) {
+function convertWixImageUrl(wixUrl, width = 400, height = 400, quality = 80, mode = 'fill') {
     if (!wixUrl) return null;
     const raw = String(wixUrl).trim();
     if (!raw) return null;
-    if (raw.startsWith('http') || raw.startsWith('data:')) return raw;
+    if (raw.startsWith('data:')) return raw;
 
-    const match = raw.match(/wix:image:\/\/v1\/([^/]+)/);
-    if (match && match[1]) {
-        return `https://static.wixstatic.com/media/${match[1]}/v1/fill/w_${width},h_${height},q_${quality}/${match[1]}`;
+    const resize = mode === 'fit' ? 'fit' : 'fill';
+    const mediaId = raw.match(/wix:image:\/\/v1\/([^/#?]+)/)?.[1]
+        || (mode === 'fit' ? raw.match(/static\.wixstatic\.com\/media\/([^/?#]+)/i)?.[1] : null);
+
+    if (mediaId && (mode === 'fit' || raw.startsWith('wix:'))) {
+        return `https://static.wixstatic.com/media/${mediaId}/v1/${resize}/w_${width},h_${height},q_${quality}/${mediaId}`;
     }
+    if (raw.startsWith('http')) return raw;
     return null;
 }
 
@@ -876,7 +880,7 @@ function resolveSketchDisplayImage(sel, productWixImageById = {}) {
     ];
     let fallback = null;
     for (const url of candidates) {
-        const converted = convertWixImageUrl(url, 400, 400, 75);
+        const converted = convertWixImageUrl(url, 1200, 1200, 85, 'fit');
         if (!converted) continue;
         if (!isTemporarySketchUrl(converted)) return converted;
         if (!fallback) fallback = converted;

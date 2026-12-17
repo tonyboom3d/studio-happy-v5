@@ -548,9 +548,9 @@ var __wdTemplateHtml = `
                     </div>
                 </div>
                 <div class="flex items-center justify-center gap-3">
-                    <div class="text-center"><img id="sketchUploadOldImg" class="w-28 h-28 object-cover rounded-lg border border-gray-200 bg-white" alt=""><p class="text-[11px] text-gray-500 mt-1">נוכחית</p></div>
+                    <div class="text-center"><img id="sketchUploadOldImg" class="w-28 h-28 object-contain rounded-lg border border-gray-200 bg-white" alt=""><p class="text-[11px] text-gray-500 mt-1">נוכחית</p></div>
                     <i class="ph-bold ph-arrow-left text-2xl text-gray-400"></i>
-                    <div class="text-center"><img id="sketchUploadNewImg" class="w-28 h-28 object-cover rounded-lg border-2 border-purple-300 bg-white" alt=""><p class="text-[11px] text-purple-700 font-bold mt-1">חדשה</p></div>
+                    <div class="text-center"><img id="sketchUploadNewImg" class="w-28 h-28 object-contain rounded-lg border-2 border-purple-300 bg-white" alt=""><p class="text-[11px] text-purple-700 font-bold mt-1">חדשה</p></div>
                 </div>
                 <div class="flex gap-3">
                     <button onclick="backToSketchUploadForm()" class="flex-1 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium rounded-xl transition-colors">חזרה</button>
@@ -1010,6 +1010,17 @@ var __wdCustomCss = `
 
         .hide-scrollbar::-webkit-scrollbar { display: none; }
         .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+        /* Tufting sketches: show the whole drawing, never crop to the square. */
+        .wd-sketch-card img,
+        img.wd-sketch-thumb,
+        #sketchUploadPreview,
+        #sketchUploadOldImg,
+        #sketchUploadNewImg {
+            object-fit: contain !important;
+            background-color: #fff;
+            transform: none !important;
+        }
         
         /* Custom scrollbar for inline logs */
         .custom-scrollbar::-webkit-scrollbar { width: 4px; }
@@ -3004,8 +3015,9 @@ function __wdInjectGlobalAssets() {
                         ? '<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-sky-100 text-sky-800 border border-sky-200 whitespace-nowrap">ממתינה לאיסוף</span>'
                         : '<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-gray-100 text-gray-600 border border-gray-200 whitespace-nowrap">לא סומן</span>';
                 const safeLabel = String(item.label).replace(/'/g, "\\'");
+                const thumbFit = String(item.key || '').startsWith('sketch:') ? 'object-contain wd-sketch-thumb' : 'object-cover';
                 const thumb = item.img
-                    ? `<img src="${String(item.img).replace(/"/g, '&quot;')}" alt="" class="w-11 h-11 rounded-md object-cover border border-gray-200 shrink-0 bg-gray-50">`
+                    ? `<img src="${String(item.img).replace(/"/g, '&quot;')}" alt="" class="w-11 h-11 rounded-md ${thumbFit} border border-gray-200 shrink-0 bg-white">`
                     : `<div class="w-11 h-11 rounded-md border border-dashed border-gray-200 bg-gray-50 shrink-0"></div>`;
                 return `
                     <div class="flex items-center justify-between gap-3 border border-gray-200 rounded-lg p-2.5">
@@ -4431,8 +4443,8 @@ function __wdInjectGlobalAssets() {
                         
                         if (isLastInLimit) {
                             stackedSketchesHtml += `
-                                <div class="relative w-11 h-11 rounded-lg border-2 border-white shadow-sm overflow-hidden" style="z-index: ${10-idx}">
-                                    <img src="${imgSrc}" class="w-full h-full object-cover">
+                                <div class="relative w-11 h-11 rounded-lg border-2 border-white shadow-sm overflow-hidden bg-white" style="z-index: ${10-idx}">
+                                    <img src="${imgSrc}" class="wd-sketch-thumb w-full h-full object-contain bg-white">
                                     <div class="absolute inset-0 bg-white/80 flex items-center justify-center backdrop-blur-[1px]">
                                         <div class="flex items-center text-gray-900">
                                             <i class="ph ph-plus text-[10px] font-bold"></i><span class="text-sm font-bold leading-none">${totalSketchesCount}</span>
@@ -4441,8 +4453,8 @@ function __wdInjectGlobalAssets() {
                                 </div>`;
                         } else {
                             stackedSketchesHtml += `
-                                <div class="relative w-11 h-11 rounded-lg border-2 border-white shadow-sm overflow-hidden" style="z-index: ${10-idx}">
-                                    <img src="${imgSrc}" class="w-full h-full object-cover">
+                                <div class="relative w-11 h-11 rounded-lg border-2 border-white shadow-sm overflow-hidden bg-white" style="z-index: ${10-idx}">
+                                    <img src="${imgSrc}" class="wd-sketch-thumb w-full h-full object-contain bg-white">
                                 </div>`;
                         }
                     });
@@ -4616,7 +4628,7 @@ function __wdInjectGlobalAssets() {
                             : '';
 
                         const imgHtml = s.img ? 
-                            `<img src="${s.img}" class="object-cover w-full h-full bg-white group-hover:scale-105 transition-transform duration-300" style="background-color:#ffffff;">
+                            `<img src="${s.img}" class="object-contain w-full h-full bg-white" style="background-color:#ffffff;">
                              <div class="absolute inset-0 bg-gray-900/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-3" onclick="event.stopPropagation()">
                                  <button type="button" onclick="openFullscreenImg('${s.img.replace(/'/g, "\\'")}')" class="w-10 h-10 rounded-full bg-white/90 text-gray-800 hover:bg-white flex items-center justify-center shadow-md" title="הגדלה">
                                      <i class="ph ph-corners-out text-xl"></i>

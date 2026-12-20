@@ -18,7 +18,7 @@ async function allocateQuoteNumber() {
     return next;
 }
 
-/** Rewrites the stored total of an unpaid open quote to (workshop + add-ons) × children. */
+/** Rewrites the stored total of an unpaid open quote to workshop × children + add-ons. */
 export async function refreshOpenAmounts(quote) {
     if (!quote || !['draft', 'sent', 'viewed'].includes(quote.status)) return quote;
     if (Number(quote.paidAmount) > 0) return quote;

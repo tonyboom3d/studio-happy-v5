@@ -49,6 +49,7 @@ function toDto(q, viewState, settings, contractHtml) {
         eventStartTime: q.eventStartTime,
         eventEndTime: q.eventEndTime,
         extras: (q.extras || []).map((e) => ({ title: e.title, price: e.price })),
+        basePrice: q.basePrice || 0,
         totalAmount: q.totalAmount,
         depositAmount: q.depositAmount,
         balanceAmount: q.balanceAmount,

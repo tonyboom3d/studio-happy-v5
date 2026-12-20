@@ -99,7 +99,7 @@ function perChildPrice(q) {
     const hasOverride = q.priceOverride !== null && q.priceOverride !== undefined && q.priceOverride !== '';
     const kids = childCount(q.participants);
     if (hasOverride) return kids > 0 ? Math.round((Number(q.priceOverride) / kids) * 100) / 100 : 0;
-    return unitPrice(q.basePrice, q.extras);
+    return unitPrice(q.basePrice);
 }
 
 function emptyOptional(q) {
@@ -130,7 +130,7 @@ function hideEmptyBlocks(body, empty) {
 
 // Every filled-in value renders bold so the customer sees what was set for them.
 function valuesFor(q) {
-    const extras = (q.extras || []).map((e) => `${esc(e.title || e.name)}${e.price ? ` (${money(e.price)} לילד)` : ''}`).join(', ');
+    const extras = (q.extras || []).map((e) => `${esc(e.title || e.name)}${e.price ? ` (${money(e.price)})` : ''}`).join(', ');
     const perChild = perChildPrice(q);
     const time = [q.eventStartTime, q.eventEndTime].filter(Boolean).join(' עד ');
     const raw = {

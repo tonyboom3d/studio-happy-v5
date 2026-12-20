@@ -287,12 +287,13 @@ const previewAmounts = (d) => {
     const extras = round2((d.extras || []).reduce((s, x) => s + (Number(x.price) || 0), 0));
     const base = Number(d.basePrice) || 0;
     const kids = Math.max(0, parseInt(d.participants, 10) || 0);
-    const unit = round2(base + extras);
+    const unit = round2(base);
+    const workshopTotal = round2(base * kids);
     const ov = d.priceOverride === '' || d.priceOverride === null || d.priceOverride === undefined ? null : Number(d.priceOverride);
-    const total = round2(ov ?? unit * kids);
+    const total = round2(ov ?? workshopTotal + extras);
     const v = d.hasDeposit ? Number(d.depositValue) || 0 : 0;
     const dep = round2(d.depositType === 'fixed' ? Math.min(v, total) : (total * v) / 100);
-    return { base, extras, kids, unit, ov, total, dep, bal: round2(total - dep) };
+    return { base, extras, kids, unit, workshopTotal, ov, total, dep, bal: round2(total - dep) };
 };
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1220,9 +1221,8 @@ class QuotesDashboard extends HTMLElement {
         const depLabel = d.depositType === 'fixed' ? 'סכום קבוע' : `${Number(d.depositValue) || 0}%`;
         const balDate = d.balanceDueDate ? dmy(d.balanceDueDate) : 'יוגדר אוטומטית';
         const lines = `<div class="ln"><span>מחיר סדנה לילד</span><span>${a.ov !== null ? `<s>${money(a.base)}</s>` : money(a.base)}</span></div>
-            <div class="ln"><span>תוספות לילד${n ? ` (${n})` : ''}</span><span>${a.ov !== null ? `<s>${money(a.extras)}</s>` : money(a.extras)}</span></div>
-            <div class="ln"><span>לכל ילד</span><span>${a.ov !== null ? `<s>${money(a.unit)}</s>` : money(a.unit)}</span></div>
-            <div class="ln"><span>× ${a.kids} ילדים</span><span>${a.kids > 0 ? '' : 'חסר מספר ילדים'}</span></div>
+            <div class="ln"><span>× ${a.kids} ילדים</span><span>${a.kids > 0 ? (a.ov !== null ? `<s>${money(a.workshopTotal)}</s>` : money(a.workshopTotal)) : 'חסר מספר ילדים'}</span></div>
+            <div class="ln"><span>תוספות${n ? ` (${n})` : ''}</span><span>${a.ov !== null ? `<s>${money(a.extras)}</s>` : money(a.extras)}</span></div>
             ${a.ov !== null ? `<div class="ln"><span>מחיר מותאם (הסכום המלא ללקוח)</span><b>${money(a.ov)}</b></div>` : ''}`;
         const split = d.hasDeposit && a.dep > 0 && a.bal > 0
             ? `<div class="split"><div><span>💳 מקדמה — בחתימה</span><b>${money(a.dep)}</b><small>${esc(depLabel)}</small></div>
@@ -1330,7 +1330,7 @@ class QuotesDashboard extends HTMLElement {
                 <label class="switch"><input type="checkbox" data-f="hasDeposit"${d.hasDeposit ? ' checked' : ''}${dis}><span class="knob"></span></label></div>
                 ${d.hasDeposit ? `<div class="depv"><span class="fl" style="flex-direction:row;align-items:center">גובה המקדמה</span><input type="number" min="0" data-f="depositValue" value="${esc(d.depositValue ?? '')}"${dis}><span class="seg">${depSeg('percent', '%', 'אחוז מהסכום')}${depSeg('fixed', '₪', 'סכום קבוע')}</span></div>` : ''}`;
             return pane('💰 מחיר', `<div class="pgrid">${f('basePrice', 'מחיר סדנה לילד (₪)', 'number', 'min="0"')}${f('priceOverride', 'סכום מלא מותאם (₪, אופציונלי)', 'number', 'min="0" placeholder="ללא"')}</div>
-                    <div class="sub" style="margin-top:6px">הסכום ללקוח הוא (מחיר סדנה + תוספות) × מספר הילדים. מחיר מותאם מחליף את הסכום המלא, בלי הכפלה נוספת.</div>${dep}`)
+                    <div class="sub" style="margin-top:6px">הסכום ללקוח הוא מחיר הסדנה × מספר הילדים, ועוד מחיר התוספות להזמנה. מחיר מותאם מחליף את הסכום המלא.</div>${dep}`)
                 + pane('✨ תוספות', this.extrasEditor(d, locked))
                 + pane('🧾 סיכום', `<div class="psum" id="sumBox">${this.priceSummary(d, q)}</div><div class="sub" style="margin-top:6px">תצוגה מקדימה — הסכומים הסופיים נשמרים בלחיצה על "שמור".</div>`);
         }

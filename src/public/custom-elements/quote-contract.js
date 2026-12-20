@@ -200,7 +200,7 @@ class QuoteContract extends HTMLElement {
             viewState: state, quoteNumber: 1001, customerName: 'דנה כהן', customerEmail: 'dana@example.com', customerPhone: '052-1234567',
             eventType: 'birthday', eventDate: new Date(Date.now() + 20 * day).toISOString(), eventStartTime: '16:00', eventEndTime: '18:30',
             requestedWorkshop: 'קרמיקה, נרות', participants: 14, adults: 2, extras: [{ title: 'ברד', price: 200 }],
-            totalAmount: 2500, depositAmount: 750, balanceAmount: 1750, balanceDueDate: new Date(Date.now() + 18 * day).toISOString(),
+            basePrice: 164, totalAmount: 2496, depositAmount: 749, balanceAmount: 1747, balanceDueDate: new Date(Date.now() + 18 * day).toISOString(),
             expiresAt: new Date(Date.now() + 7 * day).toISOString(), paidAmount: 0, allowOnlinePayment: true, allowBankTransfer: true,
             selectedPaymentPlan: 'deposit', selectedPaymentMethod: 'online', bankDetailsText: 'בנק לדוגמה\nחשבון 123456',
             contractHtml: '<h3>פרטי הסדנה</h3><p>סוג הפעילות: <strong class="dyn">יום הולדת</strong> ב-Studio Happy</p><ul><li>מספר משתתפים: התחייבות ל-<strong class="dyn">14</strong> משתתפים</li></ul><h3>עלויות</h3><p>מחיר למשתתף: <strong class="dyn">₪164</strong></p>',
@@ -420,8 +420,13 @@ class QuoteContract extends HTMLElement {
         const place = [d.eventLocation, d.eventAddress].filter(Boolean).join(', ');
         const kids = Math.max(0, parseInt(d.participants, 10) || 0);
         const full = Number(d.totalAmount) || 0;
-        const perChild = kids > 0 ? Math.round((full / kids) * 100) / 100 : 0;
-        const extras = (d.extras || []).map((x) => `${x.title}${x.price ? ` (${money(x.price)} לילד)` : ''}`).join(', ');
+        const extrasSum = Math.round(((d.extras || []).reduce((s, x) => s + (Number(x.price) || 0), 0)) * 100) / 100;
+        const workshop = Number(d.basePrice) || 0;
+        const expected = Math.round((workshop * kids + extrasSum) * 100) / 100;
+        const breakdown = kids > 0 && Math.abs(expected - full) < 0.01
+            ? (extrasSum > 0 ? `${kids} ילדים × ${money(workshop)} + תוספות ${money(extrasSum)}` : `${kids} ילדים × ${money(workshop)}`)
+            : (kids > 0 ? `${kids} ילדים` : '');
+        const extras = (d.extras || []).map((x) => `${x.title}${x.price ? ` (${money(x.price)})` : ''}`).join(', ');
         const fact = (ic, label, val) => (val ? `<div class="fact"><div class="ic">${ic}</div><div><span>${label}</span><b>${esc(val)}</b></div></div>` : '');
         const paid = Number(d.paidAmount) || 0;
         const third = paid > 0
@@ -441,7 +446,7 @@ class QuoteContract extends HTMLElement {
               ${fact('⏳', 'ההצעה בתוקף עד', d.viewState === 'ready_to_sign' ? longDate(d.expiresAt) : '')}
             </div>
             <div class="money">
-              <div class="total"><span>סה"כ לתשלום</span><b>${money(full)}</b>${kids > 0 ? `<span>${kids} ילדים × ${money(perChild)}</span>` : ''}</div>
+              <div class="total"><span>סה"כ לתשלום</span><b>${money(full)}</b>${breakdown ? `<span>${esc(breakdown)}</span>` : ''}</div>
               <div><span>מקדמה</span><b>${money(d.depositAmount)}</b></div>
               ${third}
             </div></div>`;

@@ -12,25 +12,26 @@ export function childCount(participants) {
     return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
-/** Workshop + add-ons, per child. */
-export function unitPrice(basePrice, extras) {
-    return round2((Number(basePrice) || 0) + sumExtras(extras));
+/** Workshop price per child. Add-ons are a flat order amount. */
+export function unitPrice(basePrice) {
+    return round2(Number(basePrice) || 0);
 }
 
 /**
- * total = priceOverride (full amount, if set) else (workshop + add-ons) × children.
+ * total = priceOverride (full amount, if set) else workshop × children + add-ons.
  * deposit: 'fixed' (₪) or 'percent' (1-100). Returns amounts + validation error (Hebrew) if any.
  */
 export function computeAmounts({ basePrice, extras, participants, priceOverride, depositType, depositValue }) {
     const kids = childCount(participants);
-    const unit = unitPrice(basePrice, extras);
+    const unit = unitPrice(basePrice);
+    const extrasTotal = sumExtras(extras);
     const hasOverride = priceOverride !== null && priceOverride !== undefined && priceOverride !== '';
-    const total = round2(hasOverride ? Number(priceOverride) : unit * kids);
+    const total = round2(hasOverride ? Number(priceOverride) : unit * kids + extrasTotal);
     const type = depositType === 'fixed' ? 'fixed' : 'percent';
     const value = Number(depositValue) || 0;
 
     let error = null;
-    if (!hasOverride && unit > 0 && kids < 1) error = 'יש להזין מספר ילדים. מלווים לא נספרים במחיר.';
+    if (!hasOverride && (unit > 0 || extrasTotal > 0) && kids < 1) error = 'יש להזין מספר ילדים. מלווים לא נספרים במחיר.';
     if (total < 0) error = 'הסכום הכולל אינו תקין.';
     if (type === 'percent' && (value < 0 || value > 100)) error = 'אחוז המקדמה חייב להיות בין 0 ל-100.';
     if (type === 'fixed' && value > total) error = 'המקדמה גבוהה מהסכום הכולל.';

@@ -36,6 +36,7 @@ import {
 import { reprintCheckinReceipts as reprintCheckinReceiptsCore } from 'backend/checkin/checkinReceipts.js';
 import { uploadBase64ImageToWixMedia } from 'backend/studioUpsell/mediaUpload.js';
 import { mapCeramicPhotosForDashboard } from 'backend/ceramicPhotos/ceramicPhotoSession.js';
+import { syncCalendarBookingsInRange } from 'backend/calendarBookingImport.js';
 
 const SA = { suppressAuth: true };
 const ORDER_DEBUG_USER_ID = 'e5af95ac-27b1-45e9-9de4-bd89adffc953';
@@ -211,6 +212,7 @@ function mapCalendarQuote(quote, staffNames) {
         },
         order: {
             id, workshopId: id, isQuoteOrder: true, workshopType: 'quote',
+            ...mapOrderSource({ isQuoteOrder: true }),
             organizerName: quote.customerName || '',
             organizerEmail: quote.customerEmail || '',
             organizerPhone: quotePhoneDisp(quote.customerPhone),
@@ -239,6 +241,25 @@ function mapCalendarQuote(quote, staffNames) {
 }
 
 /** Costs stay on the server for anyone who is not a manager. Extras stay as names only. */
+const CALENDAR_IMPORT_TAG = 'נוסף ידנית מיומן Wix Bookings';
+
+function mapOrderSource(order) {
+    if (order?.isQuoteOrder || order?.quoteDetails) {
+        return { orderSource: 'quote', orderSourceLabel: 'הצעת מחיר' };
+    }
+    if (order?.isLegacyOrder) {
+        return { orderSource: 'legacy', orderSourceLabel: 'יומן-ישן' };
+    }
+    const notes = String(order?.internalNotes || order?.notes || '');
+    if (notes.includes(CALENDAR_IMPORT_TAG)) {
+        return { orderSource: 'calendar', orderSourceLabel: 'יומן-ידני' };
+    }
+    if (order?.manualOrder) {
+        return { orderSource: 'manual', orderSourceLabel: 'ידני' };
+    }
+    return { orderSource: 'regular', orderSourceLabel: 'הזמנה רגילה' };
+}
+
 function hideQuoteCosts(order) {
     if (!order?.quoteDetails) return order;
     const details = { ...order.quoteDetails };
@@ -664,6 +685,7 @@ function buildLegacyOrder(booking, resolvedSessionId) {
         sketches: [],
         participantGroups: [],
         isLegacyOrder: true,
+        ...mapOrderSource({ isLegacyOrder: true }),
     };
 }
 
@@ -1416,14 +1438,32 @@ export const getInitialDashboardData = webMethod(Permissions.SiteMember, async (
     // console.log(`[dashboardService] Loaded ${Object.keys(typesMap).length} workshop type(s), serviceIds:`, allServiceIds);
     // console.log(`[dashboardService] Loaded ${Object.keys(staffNamesById).length} staff member(s):`, staffNamesById);
 
-    const [{ sessions, idLookup }, ordersLoad, addOnOrdersLoad, shiftInstructors] = await Promise.all([
+    const [{ sessions, idLookup }, ordersLoadInitial, addOnOrdersLoad, shiftInstructorsInitial] = await Promise.all([
         loadSessions(allServiceIds, startDate, endDate),
         loadPaidWorkshopOrdersInRange(startDate, endDate),
         loadAddOnOrdersInRange(startDate, endDate),
         loadShiftInstructorsMap(startDate, endDate),
     ]);
+    let ordersLoad = ordersLoadInitial;
+    let shiftInstructors = shiftInstructorsInitial;
+    let orders = ordersLoad.items || [];
+    const importedCalendarCount = await syncCalendarBookingsInRange({
+        startDate,
+        endDate,
+        serviceIds: allServiceIds,
+        coveredBookingIds: orders.flatMap((o) => (Array.isArray(o.bookingIds) ? o.bookingIds : (o.bookingIds ? [o.bookingIds] : []))),
+    }).catch((err) => {
+        console.error('[dashboardService] calendar booking sync failed:', err?.message || err);
+        return 0;
+    });
+    if (importedCalendarCount > 0) {
+        [ordersLoad, shiftInstructors] = await Promise.all([
+            loadPaidWorkshopOrdersInRange(startDate, endDate),
+            loadShiftInstructorsMap(startDate, endDate),
+        ]);
+        orders = ordersLoad.items || [];
+    }
     const { assignmentsByKey: shiftAssignmentsByKey, employeeNameById: shiftEmployeeNameById } = shiftInstructors;
-    const orders = ordersLoad.items || [];
     const addOnsByWorkshopOrderId = addOnOrdersLoad.byWorkshopOrderId;
     const addOnsBySessionId = addOnOrdersLoad.bySessionId;
     const ordersQueryTotal = ordersLoad.queryReturned;
@@ -1585,6 +1625,7 @@ export const getInitialDashboardData = webMethod(Permissions.SiteMember, async (
                 workshopId: sessionId,
                 workshopType: order.workshopType || (isCandles ? 'candles' : isCeramics ? 'ceramics' : 'tufting'),
                 selectionMode: order.selectionMode || null,
+                ...mapOrderSource(order),
                 organizerName: organizer.organizerName,
                 organizerEmail: organizer.organizerEmail,
                 organizerPhone: organizer.organizerPhone,
@@ -1782,7 +1823,7 @@ export const getInitialDashboardData = webMethod(Permissions.SiteMember, async (
     }
     if (!canManageOrdersSystem) {
         scopedOrders = scopedOrders.map((order) => {
-            const { paidTotal, paidDiscount, couponCode, couponName, promoCoupon, ecomOrderId, addOns, addOnsTotal, ...rest } = order;
+            const { paidTotal, paidDiscount, couponCode, couponName, promoCoupon, ecomOrderId, addOns, addOnsTotal, orderSource, orderSourceLabel, ...rest } = order;
             return hideQuoteCosts(rest);
         });
         for (const w of scopedWorkshopRows) delete w.unlinkedAddOns;
@@ -2872,6 +2913,7 @@ async function enrichOrdersIntoDashboardPayload(rawOrders, { typesMap, serviceId
                 workshopId,
                 workshopType: order.workshopType || (isCandles ? 'candles' : isCeramics ? 'ceramics' : 'tufting'),
                 selectionMode: order.selectionMode || null,
+                ...mapOrderSource(order),
                 organizerName: organizer.organizerName,
                 organizerEmail: organizer.organizerEmail,
                 organizerPhone: organizer.organizerPhone,
@@ -2953,7 +2995,7 @@ async function enrichOrdersIntoDashboardPayload(rawOrders, { typesMap, serviceId
     let orders = dashboardOrders;
     let workshops = workshopRows;
     if (!canManageOrdersSystem) {
-        orders = orders.map(({ paidTotal, paidDiscount, couponCode, couponName, promoCoupon, ecomOrderId, addOns, addOnsTotal, ...rest }) => rest);
+        orders = orders.map(({ paidTotal, paidDiscount, couponCode, couponName, promoCoupon, ecomOrderId, addOns, addOnsTotal, orderSource, orderSourceLabel, ...rest }) => rest);
         workshops = workshops.map(({ unlinkedAddOns, ...rest }) => rest);
     }
 
@@ -3115,7 +3157,12 @@ export const searchDashboardOrders = webMethod(Permissions.SiteMember, async (ra
         for (const quote of visibleHits) {
             const mapped = mapCalendarQuote(quote, staffNames);
             payload.workshops.push(mapped.workshop);
-            payload.orders.push(canManageOrdersSystem ? mapped.order : hideQuoteCosts(mapped.order));
+            const quoteOrder = canManageOrdersSystem ? mapped.order : hideQuoteCosts(mapped.order);
+            if (!canManageOrdersSystem) {
+                delete quoteOrder.orderSource;
+                delete quoteOrder.orderSourceLabel;
+            }
+            payload.orders.push(quoteOrder);
         }
     }
     return payload;

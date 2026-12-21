@@ -1,9 +1,8 @@
 import wixData from 'wix-data';
-import { staffMembers } from '@wix/bookings';
-import { computeSketchEditingDeadline } from 'backend/sketchEditingPolicy.js';
+import { staffMembers, bookings } from '@wix/bookings';
+import { importCalendarBookingFromEvent, syncCalendarBookingFromEvent } from 'backend/calendarBookingImport.js';
 import { reconcileEcomOrder } from 'backend/orderReconciliation.js';
 import { reconcileAddOnEcomOrder, getAddOnOrderByCheckoutId, getAddOnOrderByEcomOrderId } from 'backend/studioUpsell/reconcile.js';
-import { cancelPromoCouponsForOrder, reschedulePromoCouponsForOrder } from 'backend/promoCouponService.js';
 import { submissions } from '@wix/forms';
 import { questionEntry } from '@wix/faq';
 import { handleCompanyEventSubmission } from 'backend/companyEventLeads.js';
@@ -236,53 +235,57 @@ export async function wixPay_onPaymentUpdate(event) {
  * Handling is strictly per-booking: each booking that is cancelled/rescheduled
  * fires its own event, so a whole-session cancellation just means N events —
  * there's no separate "workshop cancelled" signal to detect.
+ *
+ * Booking created/confirmed: a booking added on the Wix Bookings calendar
+ * has no WorkshopOrders row. Import it (contact, participants, payment,
+ * assigned staff) so it appears on the order-management dashboard.
  */
 
-function logEntry(action) {
-    return { timestamp: new Date().toISOString(), user: 'מערכת (Wix Bookings)', action };
+function handleCalendarBookingEvent(event) {
+    return importCalendarBookingFromEvent(event).catch((err) => {
+        console.error('[events] calendar booking import failed:', err?.message || err);
+    });
 }
 
-async function findOrderByBookingId(bookingId) {
-    if (!bookingId) return null;
-    try {
-        const byArray = await wixData.query('WorkshopOrders')
-            .hasSome('bookingIds', [bookingId])
-            .limit(1)
-            .find(SA);
-        if (byArray.items.length > 0) return byArray.items[0];
-    } catch (err) {
-        console.warn('[events] findOrderByBookingId hasSome query failed, falling back:', err?.message || err);
-    }
-
-    const recent = await wixData.query('WorkshopOrders')
-        .descending('_createdDate')
-        .limit(100)
-        .find(SA);
-    return recent.items.find((item) => {
-        const ids = item.bookingIds;
-        if (Array.isArray(ids)) return ids.includes(bookingId);
-        if (typeof ids === 'string') return ids === bookingId || ids.includes(bookingId);
-        return false;
-    }) || null;
+function handleCalendarBookingSync(event, options) {
+    return syncCalendarBookingFromEvent(event, options).catch((err) => {
+        console.error('[events] calendar booking sync failed:', err?.message || err);
+    });
 }
 
-async function appendOrderActionLog(order, action) {
-    const actionLog = [logEntry(action), ...(order.actionLog || [])].slice(0, 200);
-    return wixData.update('WorkshopOrders', { ...order, actionLog }, SA);
+bookings.onBookingCreated((event) => handleCalendarBookingEvent(event));
+bookings.onBookingConfirmed((event) => handleCalendarBookingEvent(event));
+bookings.onBookingUpdated((event) => handleCalendarBookingSync(event));
+bookings.onBookingRescheduled((event) => handleCalendarBookingSync(event));
+bookings.onBookingCanceled((event) => handleCalendarBookingSync(event, { status: 'CANCELED' }));
+bookings.onBookingNumberOfParticipantsUpdated((event) => handleCalendarBookingSync(event));
+
+export function wixBookings_onBookingCreated(event) {
+    return handleCalendarBookingEvent(event);
 }
 
-function formatJerusalemDateTime(dateInput) {
-    if (!dateInput) return '';
-    const d = new Date(dateInput);
-    if (Number.isNaN(d.getTime())) return '';
-    return new Intl.DateTimeFormat('he-IL', {
-        timeZone: 'Asia/Jerusalem',
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-    }).format(d);
+export function wixBookingsV2_onBookingCreated(event) {
+    return handleCalendarBookingEvent(event);
+}
+
+export function wixBookings_onBookingConfirmed(event) {
+    return handleCalendarBookingEvent(event);
+}
+
+export function wixBookings_onBookingNumberOfParticipantsUpdated(event) {
+    return handleCalendarBookingSync(event);
+}
+
+export function wixBookingsV2_onBookingNumberOfParticipantsUpdated(event) {
+    return handleCalendarBookingSync(event);
+}
+
+export function wixBookingsV2_onBookingDeclined(event) {
+    return handleCalendarBookingSync(event, { status: 'DECLINED' });
+}
+
+export function wixBookings_onBookingDeclined(event) {
+    return handleCalendarBookingSync(event, { status: 'DECLINED' });
 }
 
 /**
@@ -292,60 +295,11 @@ function formatJerusalemDateTime(dateInput) {
  * cancelled, so the order-management dashboard can grey it out / filter it.
  */
 export function wixBookingsV2_onBookingCanceled(event) {
-    const booking = event?.data?.booking;
-    const bookingId = booking?._id;
+    return handleCalendarBookingSync(event, { status: 'CANCELED' });
+}
 
-    if (!bookingId) {
-        console.warn('[events] wixBookingsV2_onBookingCanceled: no booking._id on event, skipping.');
-        return;
-    }
-
-    return findOrderByBookingId(bookingId)
-        .then(async (order) => {
-            if (!order) {
-                // console.log('[events] wixBookingsV2_onBookingCanceled: no matching WorkshopOrder for bookingId', bookingId, '(legacy/non-CMS booking) — skipping.');
-                return;
-            }
-
-            if (order.cancelledAt) {
-                // console.log('[events] wixBookingsV2_onBookingCanceled: order', order._id, 'already marked cancelled — skipping.');
-                return;
-            }
-
-            const cancelledAt = new Date();
-
-            const updatedOrder = await wixData.update('WorkshopOrders', {
-                ...order,
-                cancelledAt,
-            }, SA);
-            await appendOrderActionLog(updatedOrder, 'ההזמנה בוטלה דרך Wix Bookings');
-
-            // "טאפטינג + קרמיקה במתנה" promo — a cancelled tufting booking voids
-            // any promo coupon issued for it (never throws).
-            if (order.workshopType === 'tufting') {
-                cancelPromoCouponsForOrder(order._id, 'tufting_cancelled').catch((err) => {
-                    console.error('[events] cancelPromoCouponsForOrder failed. orderId:', order._id, 'error:', err?.message || err);
-                });
-            }
-
-            const [participants, sketches] = await Promise.all([
-                wixData.query('WorkshopParticipants').eq('orderId', order._id).find(SA),
-                wixData.query('SketchSelections').eq('orderId', order._id).find(SA),
-            ]);
-
-            await Promise.all([
-                ...participants.items.map((p) => wixData.update('WorkshopParticipants', { ...p, cancelledAt }, SA)),
-                ...sketches.items.map((s) => wixData.update('SketchSelections', { ...s, cancelledAt }, SA)),
-            ]);
-
-            // console.log(
-//                 `[events] wixBookingsV2_onBookingCanceled: order ${order._id} marked cancelled ` +
-//                 `(${participants.items.length} participant(s), ${sketches.items.length} sketch(es)).`
-//             );
-        })
-        .catch((err) => {
-            console.error('[events] wixBookingsV2_onBookingCanceled error:', err?.message || err);
-        });
+export function wixBookings_onBookingCanceled(event) {
+    return handleCalendarBookingSync(event, { status: 'CANCELED' });
 }
 
 /**
@@ -356,67 +310,11 @@ export function wixBookingsV2_onBookingCanceled(event) {
  * sketch-editing deadline against the new workshop date.
  */
 export function wixBookings_onBookingRescheduled(event) {
-    const booking = event?.data?.booking;
-    const bookingId = booking?._id;
+    return handleCalendarBookingSync(event);
+}
 
-    if (!bookingId) {
-        console.warn('[events] wixBookings_onBookingRescheduled: no booking._id on event, skipping.');
-        return;
-    }
-
-    const newStart = booking?.bookedEntity?.slot?.startDate || booking?.startDate;
-    const newSessionId = booking?.bookedEntity?.slot?.sessionId || null;
-    const previousStart = event?.data?.previousStartDate
-        || event?.data?.previousBookedEntity?.slot?.startDate
-        || null;
-
-    if (!newStart) {
-        console.warn('[events] wixBookings_onBookingRescheduled: no new startDate on event, skipping.');
-        return;
-    }
-
-    return findOrderByBookingId(bookingId)
-        .then(async (order) => {
-            if (!order) {
-                // console.log('[events] wixBookings_onBookingRescheduled: no matching WorkshopOrder for bookingId', bookingId, '(legacy/non-CMS booking) — skipping.');
-                return;
-            }
-
-            const newStartDate = new Date(newStart);
-            const unchanged = order.workshopStart
-                && new Date(order.workshopStart).getTime() === newStartDate.getTime()
-                && (!newSessionId || order.sessionId === newSessionId);
-            if (unchanged) {
-                // console.log('[events] wixBookings_onBookingRescheduled: order', order._id, 'already reflects the new schedule — skipping.');
-                return;
-            }
-
-            const { deadline: deadlineAt } = computeSketchEditingDeadline(newStartDate, order._createdDate);
-
-            const updatedOrder = await wixData.update('WorkshopOrders', {
-                ...order,
-                workshopStart: newStartDate,
-                sessionId: newSessionId || order.sessionId,
-                deadlineAt,
-            }, SA);
-
-            const prevLabel = formatJerusalemDateTime(previousStart || order.workshopStart);
-            const newLabel = formatJerusalemDateTime(newStartDate);
-            await appendOrderActionLog(updatedOrder, `תאריך הסדנה עודכן דרך Wix Bookings: ${prevLabel} → ${newLabel}`);
-
-            // "טאפטינג + קרמיקה במתנה" promo — the coupon's redeem-from date
-            // follows the tufting booking's new date (never throws).
-            if (order.workshopType === 'tufting') {
-                reschedulePromoCouponsForOrder(order._id, newStartDate).catch((err) => {
-                    console.error('[events] reschedulePromoCouponsForOrder failed. orderId:', order._id, 'error:', err?.message || err);
-                });
-            }
-
-            // console.log(`[events] wixBookings_onBookingRescheduled: order ${order._id} rescheduled to ${newStartDate.toISOString()} (sessionId=${newSessionId || order.sessionId}).`);
-        })
-        .catch((err) => {
-            console.error('[events] wixBookings_onBookingRescheduled error:', err?.message || err);
-        });
+export function wixBookingsV2_onBookingRescheduled(event) {
+    return handleCalendarBookingSync(event);
 }
 
 /**

@@ -1619,6 +1619,13 @@ function __wdInjectGlobalAssets() {
             return !!value;
         }
 
+        function orderSourceBadgeHtml(order) {
+            if (!hasDashboardPermission('manageOrdersSystem')) return '';
+            const label = order?.orderSourceLabel;
+            if (!label) return '';
+            return `<span class="text-[10px] text-gray-400 font-medium whitespace-nowrap">${escapeHtml(label)}</span>`;
+        }
+
         /** Focused debug logs for staff-tab permission issues — filter console by "[staff-admin]". */
         window.__wdStaffDebug = function (label, payload) {
             // console.log(`[staff-admin] ${label}`, payload);
@@ -4513,6 +4520,7 @@ function __wdInjectGlobalAssets() {
                             <div class="flex flex-col">
                                 <div class="font-bold text-gray-900 text-sm flex items-center gap-2 flex-wrap">
                                     ${groupName}
+                                    ${orderSourceBadgeHtml(o)}
                                     ${buildCustomerOrderLinkHtml(o)}
                                     ${legacyBadge}
                                     ${o.quoteDetails ? `<span class="bg-pink-100 text-pink-700 px-1.5 py-0.5 rounded text-[10px] font-bold border border-pink-200">${escapeHtml(o.quoteDetails.tag)}</span>` : ''}

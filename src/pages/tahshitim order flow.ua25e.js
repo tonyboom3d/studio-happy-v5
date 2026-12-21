@@ -104,7 +104,7 @@ async function handleBookingSubmit(bookingData, iframe) {
         await wixEcomFrontend.navigateToCheckoutPage(result.checkoutId, {
             skipDeliveryStep: true,
             hideContinueBrowsingButton: false,
-            overrideContinueBrowsingUrl: 'https://www.studiohappy.art/booking-flow-ceramics-1-1',
+            overrideContinueBrowsingUrl: 'https://www.studiohappy.art/tahshitim-order-flow',
         });
     } catch (err) {
         sendMessageToIframe(iframe, {

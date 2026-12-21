@@ -40,13 +40,13 @@ $w.onReady(async function () {
             break;
         case "a5ac42ec-80d3-447a-801c-08fe8e74e0a3": // תכשיטים
             $w('#new-flow-section').expand();
-            $w('#button7').onClick(() => { redirect("/booking-flow-ceramics-1-1") })
-            $w('#button2').onClick(() => { redirect("/booking-flow-ceramics-1-1") })
+            $w('#button7').onClick(() => { redirect("/tahshitim-order-flow") })
+            $w('#button2').onClick(() => { redirect("/tahshitim-order-flow") })
             break;
         case "bd7f339d-ea8a-4adf-a7c1-15ff042f1558": // צארמס
             $w('#new-flow-section').expand();
-            $w('#button7').onClick(() => { redirect("/booking-flow-ceramics-1") })
-            $w('#button2').onClick(() => { redirect("/booking-flow-ceramics-1") })
+            $w('#button7').onClick(() => { redirect("/charms-order-flow") })
+            $w('#button2').onClick(() => { redirect("/charms-order-flow") })
             break;
         case "4572e26f-37ae-45c6-a767-5b49ee144bb4": // נרות
             $w('#new-flow-section').expand();

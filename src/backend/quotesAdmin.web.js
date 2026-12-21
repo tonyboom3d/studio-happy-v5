@@ -198,6 +198,39 @@ export const deleteTemplate = webMethod(Permissions.Admin, async (templateId) =>
     } catch (err) { return quoteError(err); }
 });
 
+function copiedTemplateName(name, taken) {
+    const base = String(name || '').trim() || 'תבנית';
+    const withCopy = (n) => {
+        const suffix = n === 1 ? ' copy' : ` copy ${n}`;
+        return `${base.slice(0, Math.max(0, 120 - suffix.length))}${suffix}`;
+    };
+    let n = 1;
+    let candidate = withCopy(1);
+    while (taken.has(candidate) && n < 99) {
+        n += 1;
+        candidate = withCopy(n);
+    }
+    return candidate;
+}
+
+export const duplicateTemplate = webMethod(Permissions.Admin, async (templateId, actorName) => {
+    try {
+    const cur = await wixData.get('QuoteTemplates', templateId, SA);
+    if (!cur || cur.active === false) throw new Error('NOT_FOUND:התבנית לא נמצאה.');
+    const existing = await wixData.query('QuoteTemplates').eq('active', true).limit(100).find(SA);
+    const name = copiedTemplateName(cur.name, new Set(existing.items.map((t) => t.name)));
+    const saved = await wixData.insert('QuoteTemplates', {
+        name,
+        bodyHtml: cur.bodyHtml,
+        eventType: cur.eventType,
+        isDefault: false,
+        active: true,
+    }, SA);
+    console.log('[quotesAdmin] template duplicated', saved._id, (await getActor(actorName)).name);
+    return { template: { ...saved, config: parseTemplateConfig(saved.bodyHtml) } };
+    } catch (err) { return quoteError(err); }
+});
+
 // ---- Builder ----
 export const previewQuote = webMethod(Permissions.Admin, async (quoteId, templateId) => {
     try {

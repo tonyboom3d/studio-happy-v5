@@ -163,7 +163,7 @@ tr.row.alert td{background:#fff1f2}tr.row.alert:hover td{background:#ffe4e6}
 .modal .sec h3{font-size:20px}
 .modal :where(input:not([type=checkbox]),select,textarea),.modal .rte{font-size:17px;padding:10px 12px}
 .modal .chk,.modal .sub,.modal .grid label,.modal .rteHead b,.modal .full>b{font-size:16px}
-.modal .extra{font-size:17px}
+.modal .extra{font-size:17px;flex-wrap:wrap}
 .rte{min-height:90px;max-height:60vh;overflow:auto;border:1px solid #cbd5e1;border-radius:7px;background:#fff;color:#0f172a;white-space:pre-wrap;line-height:1.8;margin-top:4px}
 .rte.tall{min-height:340px}
 .rte:focus{outline:2px solid #bfdbfe;border-color:#2563eb}
@@ -400,10 +400,35 @@ class QuotesDashboard extends HTMLElement {
             return ok({ quote, log: [], payments: [], proofs, signatureUrl: quote.status === 'signed' ? 'https://static.wixstatic.com/media/6b73e9_3d8054d68ecb422a82c328f8c4c163f3~mv2.png' : '' });
         }
         if (type === 'staff') return ok({ actors: [{ id: 'a1', name: 'מנהל בדיקה', trainings: [{ id: 'x1', title: 'ברד' }] }], busyStaff: {} });
-        if (type === 'templates') return ok({ templates: [{ _id: 't1', name: 'חוזה יום הולדת', eventType: 'birthday', isDefault: true }, { _id: 't2', name: 'חוזה אירוע חברה', eventType: 'event', isDefault: false }], placeholders: ['customerName', 'totalAmount', 'depositAmount'], fieldOptions: [{ key: 'customerName', label: 'שם הלקוח' }, { key: 'totalAmount', label: 'סה"כ לתשלום' }, { key: 'depositAmount', label: 'מקדמה' }], defaultFields: ['customerName'], optionalFields: ['depositAmount'] });
+        if (type === 'templates') return ok({ templates: this.mockTemplates(), placeholders: ['customerName', 'totalAmount', 'depositAmount'], fieldOptions: [{ key: 'customerName', label: 'שם הלקוח' }, { key: 'totalAmount', label: 'סה"כ לתשלום' }, { key: 'depositAmount', label: 'מקדמה' }], defaultFields: ['customerName'], optionalFields: ['depositAmount'] });
+        if (type === 'duplicateTemplate') {
+            const src = this.mockTemplates().find((t) => t._id === payload.id);
+            if (!src) return Promise.reject(new Error('NOT_FOUND:התבנית לא נמצאה.'));
+            const taken = new Set(this.mockTemplates().map((t) => t.name));
+            let n = 1;
+            let name = `${src.name} copy`.slice(0, 120);
+            while (taken.has(name) && n < 99) { n += 1; name = `${src.name} copy ${n}`.slice(0, 120); }
+            const copy = { ...src, _id: `t${Date.now()}`, name, isDefault: false };
+            this._mockTpls.push(copy);
+            return ok({ template: copy });
+        }
+        if (type === 'deleteTemplate') {
+            this._mockTpls = this.mockTemplates().filter((t) => t._id !== payload.id);
+            return ok({ ok: true });
+        }
         if (type === 'preview') return ok({ html: '<h1>תצוגה לדוגמה</h1>' });
         if (type === 'update') return ok({ quote: { ...MOCK_ROWS[0], ...payload.patch } });
         return ok({ summary: { scanned: 0, created: 0, skipped: 0 } });
+    }
+
+    mockTemplates() {
+        if (!this._mockTpls) {
+            this._mockTpls = [
+                { _id: 't1', name: 'חוזה יום הולדת', eventType: 'birthday', isDefault: true },
+                { _id: 't2', name: 'חוזה אירוע חברה', eventType: 'event', isDefault: false },
+            ];
+        }
+        return this._mockTpls;
     }
 
     actorName() { return (this.s.actors.find((a) => a.id === this.s.actorId) || {}).name || ''; }
@@ -644,10 +669,11 @@ class QuotesDashboard extends HTMLElement {
         if (a === 'tplNew') { this.s.modal.tpl = { name: '', eventType: 'birthday', isDefault: false, config: this.blankConfig() }; return this.render(); }
         if (a === 'tplEdit') {
             const x = this.s.modal.templates.find((t) => t._id === el.dataset.id);
-            this.s.modal.tpl = { _id: x._id, name: x.name, eventType: x.eventType, isDefault: !!x.isDefault, legacy: !x.config, config: x.config ? { ...this.blankConfig(), ...x.config, fields: [...(x.config.fields || [])] } : { ...this.blankConfig(), title: x.name } };
+            if (x) this.fillTpl(x);
             return this.render();
         }
         if (a === 'tplSave') return this.saveTpl();
+        if (a === 'tplDup') return this.dupTpl(el.dataset.id);
         if (a === 'tplDel') return this.delTpl(el.dataset.id);
         if (a === 'clearFilters') { this.s.filters = {}; this.s.search = ''; this.s.skip = 0; return this.load(); }
     }
@@ -922,6 +948,24 @@ class QuotesDashboard extends HTMLElement {
         } catch (err) { await this.fail(err); }
     }
 
+    fillTpl(x) {
+        this.s.modal.tpl = { _id: x._id, name: x.name, eventType: x.eventType, isDefault: !!x.isDefault, legacy: !x.config, config: x.config ? { ...this.blankConfig(), ...x.config, fields: [...(x.config.fields || [])] } : { ...this.blankConfig(), title: x.name } };
+    }
+
+    async dupTpl(id) {
+        try {
+            const r = await this.req('duplicateTemplate', { id });
+            const list = await this.req('templates');
+            let templates = list.templates || [];
+            const saved = r.template;
+            if (saved && !templates.some((t) => t._id === saved._id)) templates = [...templates, saved];
+            this.s.modal.templates = templates;
+            const x = templates.find((t) => t._id === saved?._id) || saved;
+            if (x) this.fillTpl(x);
+            this.toast('התבנית שוכפלה');
+        } catch (err) { await this.fail(err); }
+    }
+
     dialogHtml() {
         const d = this.s.dialog;
         if (!d) return '';
@@ -1100,7 +1144,7 @@ class QuotesDashboard extends HTMLElement {
         }
         const t = m.tpl;
         const list = m.templates.map((x) => `<div class="extra"><span>${esc(x.name)} <span class="sub">${esc(L.type[x.eventType] || '')}</span> ${x.isDefault ? '<span class="badge green">ברירת מחדל</span>' : ''}</span>
-            <button data-act="tplEdit" data-id="${esc(x._id)}">עריכה</button><button data-act="tplDel" data-id="${esc(x._id)}">מחיקה</button></div>`).join('') || '<div class="sub">אין תבניות</div>';
+            <button data-act="tplEdit" data-id="${esc(x._id)}">עריכה</button><button data-act="tplDup" data-id="${esc(x._id)}">שכפול</button><button data-act="tplDel" data-id="${esc(x._id)}">מחיקה</button></div>`).join('') || '<div class="sub">אין תבניות</div>';
         const form = t ? `<div class="sec"><h3>${t._id ? 'עריכת תבנית' : 'תבנית חדשה'}</h3><div class="grid">
               <label>שם<input data-t="name" value="${esc(t.name)}"></label>
               <label>סוג אירוע<select data-t="eventType"><option value="birthday"${t.eventType === 'birthday' ? ' selected' : ''}>יום הולדת</option><option value="event"${t.eventType === 'event' ? ' selected' : ''}>אירוע חברה / פרטי</option></select></label>

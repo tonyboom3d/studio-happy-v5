@@ -1,7 +1,7 @@
 // Dashboard page bridge: <quotes-dashboard> CE <-> backend/quotesAdmin.web.js. No business logic here.
 import { loadQuotesDashboard, listQuotes, getQuote, getQuoteStaff } from 'backend/quotesRead.web.js';
 import {
-    updateQuote, cancelQuote, syncQuoteLeads, listTemplates, saveTemplate, deleteTemplate,
+    updateQuote, cancelQuote, syncQuoteLeads, listTemplates, saveTemplate, deleteTemplate, duplicateTemplate,
     previewQuote, prepareQuote, getQuoteLink, approveBankTransfer, rejectBankTransfer, sendQuote,
     markQuotePaidManually,
 } from 'backend/quotesAdmin.web.js';
@@ -30,6 +30,7 @@ const handlers = {
     templates: () => listTemplates(),
     saveTemplate: (p) => saveTemplate(p.tpl, p.actorName),
     deleteTemplate: (p) => deleteTemplate(p.id),
+    duplicateTemplate: (p) => duplicateTemplate(p.id, p.actorName),
     preview: (p) => previewQuote(p.id, p.templateId),
     prepare: (p) => prepareQuote(p.id, p.templateId, p.actorName),
     approveTransfer: (p) => approveBankTransfer(p.id, p.actorName),

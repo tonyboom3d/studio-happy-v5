@@ -2,6 +2,7 @@
 import { loadQuotesDashboard, listQuotes, getQuote, getQuoteStaff } from 'backend/quotesRead.web.js';
 import {
     updateQuote, cancelQuote, syncQuoteLeads, listTemplates, saveTemplate, deleteTemplate, duplicateTemplate,
+    getQuoteTemplate, saveQuoteTemplate, resetQuoteTemplate,
     previewQuote, prepareQuote, getQuoteLink, approveBankTransfer, rejectBankTransfer, sendQuote,
     markQuotePaidManually,
 } from 'backend/quotesAdmin.web.js';
@@ -31,6 +32,9 @@ const handlers = {
     saveTemplate: (p) => saveTemplate(p.tpl, p.actorName),
     deleteTemplate: (p) => deleteTemplate(p.id),
     duplicateTemplate: (p) => duplicateTemplate(p.id, p.actorName),
+    quoteTemplate: (p) => getQuoteTemplate(p.id, p.templateId),
+    saveQuoteTemplate: (p) => saveQuoteTemplate(p.id, p.config, p.actorName),
+    resetQuoteTemplate: (p) => resetQuoteTemplate(p.id, p.actorName),
     preview: (p) => previewQuote(p.id, p.templateId),
     prepare: (p) => prepareQuote(p.id, p.templateId, p.actorName),
     approveTransfer: (p) => approveBankTransfer(p.id, p.actorName),

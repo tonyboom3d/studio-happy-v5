@@ -7,8 +7,9 @@ import { toManyChatPhone, getQuoteSettings, LOCKED_STATUSES, SIGNED_EDITABLE_FIE
 import { writeQuoteLog } from 'backend/quoteLog.js';
 import { quoteError } from 'backend/quoteErrors.js';
 import { diffQuote } from 'backend/quoteDiff.js';
+import { VENUE_FIELDS, VENUE_TYPES } from 'backend/quoteVenue.js';
 import { backfillQuoteLeads } from 'backend/quoteLeadsSync.js';
-import { buildPreparedFields, buildQuoteUrl, refreshOpenAmounts, resolveTemplate } from 'backend/quoteBuilder.js';
+import { buildPreparedFields, buildQuoteUrl, quoteTemplateHtml, refreshOpenAmounts, resolveTemplate } from 'backend/quoteBuilder.js';
 import { recomputePaymentState } from 'backend/quotePayments.js';
 import { sendQuoteEmail } from 'backend/quoteNotify.js';
 import { onQuotePaid } from 'backend/quotePostPayment.js';
@@ -26,6 +27,7 @@ const EDITABLE_FIELDS = [
     'participants', 'adults', 'eventDate', 'eventStartTime', 'eventEndTime', 'workshopId', 'requestedWorkshop', 'workshopClosed',
     'requiredInstructors', 'extras', 'basePrice', 'priceOverride', 'depositType', 'depositValue', 'eventType',
     'balanceDueDate', 'expiresAt', 'allowOnlinePayment', 'allowBankTransfer', 'notes', 'assignedStaffIds', 'templateId',
+    ...VENUE_FIELDS,
 ];
 
 const SETTINGS_FIELDS = [
@@ -79,6 +81,9 @@ export const updateQuote = webMethod(Permissions.Admin, async (quoteId, patch = 
     if ('customerPhone' in changes) changes.customerPhone = toManyChatPhone(changes.customerPhone);
     if ('requiredInstructors' in changes) changes.requiredInstructors = Math.max(0, parseInt(changes.requiredInstructors, 10) || 0);
     if ('eventType' in changes && !['birthday', 'event'].includes(changes.eventType)) throw new Error('VALIDATION:סוג האירוע אינו תקין.');
+    if ('venueMode' in changes && !['studio', 'outside'].includes(changes.venueMode)) throw new Error('VALIDATION:מיקום האירוע אינו תקין.');
+    if (changes.venueType && !VENUE_TYPES.includes(changes.venueType)) throw new Error('VALIDATION:סוג המקום אינו תקין.');
+    VENUE_FIELDS.filter((k) => k in changes && !['venueMode', 'venueType'].includes(k)).forEach((k) => { changes[k] = String(changes[k] ?? '').trim().slice(0, k === 'venueNotes' ? 300 : 120); });
     if ('requestedWorkshop' in changes) {
         const tags = [...new Set(String(changes.requestedWorkshop || '').split(',').map((s) => s.trim()).filter(Boolean))].slice(0, 20);
         changes.requestedWorkshop = tags.map((t) => t.slice(0, 80)).join(', ');
@@ -90,6 +95,7 @@ export const updateQuote = webMethod(Permissions.Admin, async (quoteId, patch = 
             const t = await wixData.get('QuoteTemplates', changes.templateId, SA).catch(() => null);
             if (!t || t.active === false) throw new Error('VALIDATION:תבנית החוזה שנבחרה אינה קיימת.');
         }
+        if (String(changes.templateId || '') !== String(quote.templateId || '')) changes.templateBodyHtml = '';
     }
 
     const next = { ...quote, ...changes };
@@ -120,7 +126,7 @@ export const updateQuote = webMethod(Permissions.Admin, async (quoteId, patch = 
 
     let saved = await wixData.update('Quotes', next, SA);
     const actor = await getActor(actorName);
-    const diff = await diffQuote(quote, saved, Object.keys(changes)).catch(() => []);
+    const diff = await diffQuote(quote, saved, Object.keys(changes).filter((k) => k !== 'templateBodyHtml')).catch(() => []);
     if (diff.length) await writeQuoteLog(quoteId, 'quote_updated', { changes: diff }, actor);
     if ('assignedStaffIds' in changes) saved = await syncStaffNotifications(saved);
     return { quote: saved, changed: Object.keys(changes) };
@@ -232,16 +238,71 @@ export const duplicateTemplate = webMethod(Permissions.Admin, async (templateId,
     } catch (err) { return quoteError(err); }
 });
 
+function quoteTplLocked(quote) {
+    if (LOCKED_STATUSES.includes(quote.status)) throw new Error('VALIDATION:ההצעה נעולה, אי אפשר לשנות את נוסח החוזה.');
+}
+
+export const getQuoteTemplate = webMethod(Permissions.Admin, async (quoteId, templateId) => {
+    try {
+    const quote = await wixData.get('Quotes', quoteId, SA);
+    if (!quote) throw new Error('NOT_FOUND:ההצעה לא נמצאה.');
+    const wanted = templateId || quote.templateId;
+    const tpl = await resolveTemplate(wanted, quote.eventType);
+    if (!tpl) throw new Error('VALIDATION:לא נמצאה תבנית.');
+    const same = String(wanted || '') === String(quote.templateId || '');
+    const custom = same ? String(quote.templateBodyHtml || '').trim() : '';
+    const bodyHtml = custom || tpl.bodyHtml;
+    const config = parseTemplateConfig(bodyHtml);
+    return {
+        templateId: tpl._id, name: tpl.name, customized: !!custom, legacy: !config, config, bodyHtml,
+        placeholders: PLACEHOLDERS, fieldOptions: FIELD_OPTIONS, defaultFields: DEFAULT_TEMPLATE_FIELDS, optionalFields: OPTIONAL_FIELDS,
+    };
+    } catch (err) { return quoteError(err); }
+});
+
+export const saveQuoteTemplate = webMethod(Permissions.Admin, async (quoteId, config, actorName) => {
+    try {
+    const quote = await wixData.get('Quotes', quoteId, SA);
+    if (!quote) throw new Error('NOT_FOUND:ההצעה לא נמצאה.');
+    quoteTplLocked(quote);
+    const bodyHtml = buildTemplateHtml(config || {});
+    if (!bodyHtml.trim()) throw new Error('VALIDATION:תוכן התבנית ריק.');
+    const probe = renderTemplate(bodyHtml, {});
+    if (probe.error) throw new Error(`VALIDATION:${probe.error}`);
+    const tpl = await resolveTemplate(quote.templateId, quote.eventType);
+    const nextBody = bodyHtml === String(tpl?.bodyHtml || '') ? '' : bodyHtml;
+    const prev = String(quote.templateBodyHtml || '');
+    if (nextBody === prev) return { quote, customized: !!nextBody };
+    const saved = await wixData.update('Quotes', { ...quote, templateBodyHtml: nextBody }, SA);
+    await writeQuoteLog(quoteId, 'template_edited', { customized: !!nextBody }, await getActor(actorName));
+    return { quote: saved, customized: !!nextBody };
+    } catch (err) { return quoteError(err); }
+});
+
+export const resetQuoteTemplate = webMethod(Permissions.Admin, async (quoteId, actorName) => {
+    try {
+    const quote = await wixData.get('Quotes', quoteId, SA);
+    if (!quote) throw new Error('NOT_FOUND:ההצעה לא נמצאה.');
+    quoteTplLocked(quote);
+    if (!String(quote.templateBodyHtml || '').trim()) return { quote };
+    const saved = await wixData.update('Quotes', { ...quote, templateBodyHtml: '' }, SA);
+    await writeQuoteLog(quoteId, 'template_edited', { customized: false, reset: true }, await getActor(actorName));
+    return { quote: saved };
+    } catch (err) { return quoteError(err); }
+});
+
 // ---- Builder ----
 export const previewQuote = webMethod(Permissions.Admin, async (quoteId, templateId) => {
     try {
     const quote = await wixData.get('Quotes', quoteId, SA);
     if (!quote) throw new Error('NOT_FOUND:ההצעה לא נמצאה.');
-    const tpl = await resolveTemplate(templateId || quote.templateId, quote.eventType).catch((e) => { throw new Error(e?.message || 'VALIDATION:שגיאה בטעינת תבנית.'); });
+    const wanted = templateId || quote.templateId;
+    const tpl = await resolveTemplate(wanted, quote.eventType).catch((e) => { throw new Error(e?.message || 'VALIDATION:שגיאה בטעינת תבנית.'); });
     if (!tpl) throw new Error('VALIDATION:לא נמצאה תבנית. צרו תבנית וסמנו אותה כברירת מחדל.');
     const amounts = computeAmounts(quote);
     const view = amounts.error ? quote : { ...quote, ...amounts };
-    const out = renderTemplate(tpl.bodyHtml, view);
+    const same = String(wanted || '') === String(quote.templateId || '');
+    const out = renderTemplate(same ? quoteTemplateHtml(quote, tpl) : tpl.bodyHtml, view);
     if (out.error) throw new Error(`VALIDATION:${out.error}`);
     return { html: out.html, templateId: tpl._id };
     } catch (err) { return quoteError(err); }
@@ -256,7 +317,7 @@ export const prepareQuote = webMethod(Permissions.Admin, async (quoteId, templat
     if (!['lead', 'draft'].includes(quote.status)) throw new Error('VALIDATION:ההצעה כבר נשלחה או נעולה.');
     const tpl = await resolveTemplate(templateId || quote.templateId, quote.eventType).catch((e) => rethrow(e));
     if (!tpl) throw new Error('VALIDATION:לא נמצאה תבנית. צרו תבנית וסמנו אותה כברירת מחדל.');
-    const rendered = renderTemplate(tpl.bodyHtml, quote);
+    const rendered = renderTemplate(quoteTemplateHtml(quote, tpl), quote);
     if (rendered.error) throw new Error(`VALIDATION:${rendered.error}`);
 
     const fields = await buildPreparedFields(quote, tpl._id).catch((e) => rethrow(e));

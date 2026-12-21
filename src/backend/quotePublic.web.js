@@ -6,7 +6,7 @@ import { mediaManager } from 'wix-media-backend';
 import { getQuoteSettings } from 'backend/quoteCore.js';
 import { computeAmounts } from 'backend/quotePricing.js';
 import { renderTemplate } from 'backend/quoteTemplates.js';
-import { refreshOpenAmounts, resolveTemplate } from 'backend/quoteBuilder.js';
+import { quoteTemplateHtml, refreshOpenAmounts, resolveTemplate } from 'backend/quoteBuilder.js';
 import { writeQuoteLog } from 'backend/quoteLog.js';
 import { computeViewState, TOKEN_RE } from 'backend/quoteState.js';
 import wixPayBackend from 'wix-pay-backend';
@@ -14,6 +14,7 @@ import { notifyManagers } from 'backend/quoteNotify.js';
 import { onSignedAfterManualPayment } from 'backend/quotePostPayment.js';
 import { QUOTE_ITEM_PREFIX, STAGE_LABELS, nextPayment, syncPendingOnlinePayments } from 'backend/quotePayments.js';
 import { quoteError } from 'backend/quoteErrors.js';
+import { cleanVenue, venueError, venueModeOf } from 'backend/quoteVenue.js';
 import { proofRows, mediaHttpsUrl } from 'backend/quoteMedia.js';
 
 const SA = { suppressAuth: true, suppressHooks: true };
@@ -44,6 +45,13 @@ function toDto(q, viewState, settings, contractHtml) {
         adults: q.adults || 0,
         eventLocation: q.eventLocation || '',
         eventAddress: q.eventAddress || '',
+        venueMode: venueModeOf(q),
+        venueType: q.venueType || '',
+        venueFloor: q.venueFloor || '',
+        venueApartment: q.venueApartment || '',
+        venueNotes: q.venueNotes || '',
+        venueContactName: q.venueContactName || '',
+        venueContactPhone: q.venueContactPhone || '',
         eventType: q.eventType,
         eventDate: q.eventDate,
         eventStartTime: q.eventStartTime,
@@ -77,7 +85,7 @@ async function buildContractHtml(q) {
     if (q.status === 'signed' && q.contractSnapshotHtml) return q.contractSnapshotHtml;
     const tpl = await resolveTemplate(q.templateId, q.eventType);
     if (!tpl) return '';
-    const out = renderTemplate(tpl.bodyHtml, q);
+    const out = renderTemplate(quoteTemplateHtml(q, tpl), q);
     return out.error ? '' : out.html;
 }
 
@@ -206,6 +214,13 @@ export const signQuote = webMethod(Permissions.Anyone, async (token, input = {})
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(signerEmail)) throw new Error('VALIDATION:כתובת האימייל אינה תקינה.');
     if (signerPhone.replace(/\D/g, '').length < 9) throw new Error('VALIDATION:מספר הטלפון אינו תקין.');
 
+    let venue = null; // outside-studio details are mandatory and become part of the signed contract
+    if (venueModeOf(q) === 'outside') {
+        venue = { venueMode: 'outside', ...cleanVenue(input.venue) };
+        const vErr = venueError(venue);
+        if (vErr) throw new Error(`VALIDATION:${vErr}`);
+    }
+
     const prepaid = q.paymentStatus === 'paid_full'; // admin marked it paid: signing only, no payment step
     const plan = prepaid ? 'full' : input.selectedPaymentPlan;
     const method = prepaid ? 'manual' : input.selectedPaymentMethod;
@@ -222,7 +237,7 @@ export const signQuote = webMethod(Permissions.Anyone, async (token, input = {})
 
     const tpl = await resolveTemplate(q.templateId, q.eventType);
     if (!tpl) throw new Error('STATE:תבנית החוזה חסרה. פנו אלינו.');
-    const rendered = renderTemplate(tpl.bodyHtml, q);
+    const rendered = renderTemplate(quoteTemplateHtml(q, tpl), venue ? { ...q, ...venue } : q);
     if (rendered.error) throw new Error('STATE:תבנית החוזה אינה תקינה. פנו אלינו.');
 
     const signatureImage = await storeSignature(input.signaturePngDataUrl, q.quoteNumber);
@@ -230,9 +245,10 @@ export const signQuote = webMethod(Permissions.Anyone, async (token, input = {})
     const fresh = await wixData.get('Quotes', q._id, SA); // double-submit guard
     if (!fresh || !['sent', 'viewed'].includes(fresh.status)) throw new Error('STATE:ההצעה כבר נחתמה.');
 
-    const hash = crypto.createHash('sha256').update(JSON.stringify({ html: rendered.html, total: q.totalAmount, dep: q.depositAmount, plan, method })).digest('hex');
+    const hash = crypto.createHash('sha256').update(JSON.stringify({ html: rendered.html, total: q.totalAmount, dep: q.depositAmount, plan, method, venue })).digest('hex');
     const saved = await wixData.update('Quotes', {
         ...fresh,
+        ...(venue || {}),
         status: 'signed',
         signatureStatus: 'signed',
         signedAt: new Date(),
@@ -247,7 +263,7 @@ export const signQuote = webMethod(Permissions.Anyone, async (token, input = {})
         selectedPaymentMethod: method,
         pdfPending: true,
     }, SA);
-    await writeQuoteLog(q._id, 'signed', { plan, method, hash, signerName, signerEmail, signerPhone }, customerActor(q));
+    await writeQuoteLog(q._id, 'signed', { plan, method, hash, signerName, signerEmail, signerPhone, ...(venue ? { venue: { ...venue, venueMode: undefined } } : {}) }, customerActor(q));
     notifyManagers('manager_quote_signed', saved);
     if (prepaid) await onSignedAfterManualPayment(saved._id);
     return { viewState: computeViewState(saved) };

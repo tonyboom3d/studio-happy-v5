@@ -213,6 +213,8 @@ class QuoteContract extends HTMLElement {
         const hasDep = Number(d.depositAmount) > 0 && Number(d.balanceAmount) > 0;
         const methods = [d.allowOnlinePayment && 'online', d.allowBankTransfer && 'bank_transfer'].filter(Boolean);
         this.form = {
+            vType: d.venueType || '', vAddress: d.eventAddress || '', vFloor: d.venueFloor || '', vApt: d.venueApartment || '', vNotes: d.venueNotes || '',
+            vName: d.venueContactName || d.customerName || '', vPhone: d.venueContactPhone || d.customerPhone || '',
             name: d.customerName || '', email: d.customerEmail || '', phone: d.customerPhone || '',
             plan: hasDep ? '' : 'full', method: methods.length === 1 ? methods[0] : '', approve: false,
         };
@@ -223,6 +225,7 @@ class QuoteContract extends HTMLElement {
         if (t.id === 'proofFile' && e.type === 'change') return this.pickProof(t.files?.[0]);
         if (!this.form || !t.dataset.k) return;
         this.form[t.dataset.k] = t.type === 'checkbox' ? t.checked : t.value;
+        if (t.dataset.k === 'vType') this.render(); // unit / floor fields depend on the venue type
     }
 
     // ---------- interactions ----------
@@ -295,6 +298,17 @@ class QuoteContract extends HTMLElement {
         if (String(f.name).trim().length < 2) return 'יש להזין שם מלא.';
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(f.email).trim())) return 'יש להזין כתובת אימייל תקינה.';
         if (String(f.phone).replace(/\D/g, '').length < 9) return 'יש להזין מספר טלפון תקין.';
+        if (this.data.venueMode === 'outside') {
+            if (!f.vType) return 'יש לבחור סוג מקום (בית פרטי / בניין / משרד).';
+            if (String(f.vName).trim().length < 2) return 'יש להזין שם איש קשר במקום האירוע.';
+            if (String(f.vPhone).replace(/\D/g, '').length < 9) return 'יש להזין טלפון תקין של איש הקשר.';
+            if (String(f.vAddress).trim().length < 3) return 'יש להזין כתובת מלאה למקום האירוע.';
+            if (f.vType !== 'home') {
+                if (!String(f.vApt).trim()) return f.vType === 'office' ? 'יש להזין מספר משרד.' : 'יש להזין מספר דירה.';
+                if (!String(f.vFloor).trim()) return 'יש להזין קומה.';
+            }
+            if (!String(f.vNotes).trim()) return 'יש להזין הערות לכתובת (למשל קוד כניסה).';
+        }
         if (!this.isPrepaid(this.data) && !f.plan) return 'יש לבחור מסלול תשלום.';
         if (!this.isPrepaid(this.data) && !f.method) return 'יש לבחור אמצעי תשלום.';
         if (this.ink < 25) return 'יש לחתום בתיבת החתימה.';
@@ -316,6 +330,7 @@ class QuoteContract extends HTMLElement {
             await this.req('sign', {
                 signaturePngDataUrl: png, selectedPaymentPlan: f.plan, selectedPaymentMethod: f.method, approved: true,
                 signerName: f.name.trim(), signerEmail: f.email.trim(), signerPhone: f.phone.trim(), userAgent: navigator.userAgent,
+                ...(this.data.venueMode === 'outside' ? { venue: { type: f.vType, address: f.vAddress.trim(), floor: f.vFloor.trim(), apartment: f.vApt.trim(), notes: f.vNotes.trim(), contactName: f.vName.trim(), contactPhone: f.vPhone.trim() } } : {}),
             });
             signed = true;
             if (!this.isPrepaid(this.data) && f.method === 'online') {
@@ -476,6 +491,7 @@ class QuoteContract extends HTMLElement {
                 ${field('name', 'שם מלא', 'text', 'ישראל ישראלי')}
                 ${field('email', 'אימייל', 'email', 'name@example.com')}
                 ${field('phone', 'טלפון', 'tel', '050-0000000')}
+                ${d.venueMode === 'outside' ? this.venueFields(f, field, radio) : ''}
                 ${this.isPrepaid(d)
         ? `<div class="fld"><div class="ok" style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:10px;font-weight:700">✅ התשלום על סך ${money(d.totalAmount)} כבר התקבל. נותר רק לחתום.</div></div>`
         : `<div class="fld"><span>מסלול תשלום <i>*</i></span><div class="chips">${plans}</div></div>
@@ -489,6 +505,17 @@ class QuoteContract extends HTMLElement {
               </div>
               <div class="dlg-f"><button class="ghost" data-act="closeSign"${dis}>ביטול</button><button class="btn dark" data-act="sign"${dis}>${this.busy ? 'שולח...' : 'אישור סופי'}</button></div>
             </div>`;
+    }
+
+    /** Outside-studio venue details, mandatory before signing. */
+    venueFields(f, field, radio) {
+        const unit = f.vType === 'building' || f.vType === 'office';
+        return `<div class="fld"><span>📍 מיקום האירוע <i>*</i></span><div class="chips">${radio('vType', 'home', 'בית פרטי', '')}${radio('vType', 'building', 'בניין', '')}${radio('vType', 'office', 'משרד', '')}</div></div>
+            ${field('vAddress', 'כתובת', 'text', 'רחוב, מספר ועיר')}
+            ${unit ? `${field('vApt', f.vType === 'office' ? 'מספר משרד' : 'דירה', 'text', '')}${field('vFloor', 'קומה', 'text', '')}` : ''}
+            ${field('vName', 'איש קשר במקום: שם מלא', 'text', '')}
+            ${field('vPhone', 'איש קשר במקום: טלפון', 'tel', '050-0000000')}
+            ${field('vNotes', 'הערות לכתובת', 'text', 'למשל: קוד כניסה, הוראות הגעה')}`;
     }
 
     payButton(stage, amount) {

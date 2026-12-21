@@ -21,7 +21,7 @@ const L = {
         payment_refunded: 'תשלום הוחזר', transfer_rejected: 'העברה נדחתה', quote_prepared: 'הוכנה לשליחה', quote_reprepared: 'הוכנה מחדש',
         quote_updated: 'עדכונים להצעה', staff_assigned: 'שובץ עובד', expired: 'פג תוקף', cancelled: 'בוטל',
         calendar_block_failed: 'חסימת יומן נכשלה', paid_email_sent: 'נשלח מייל אישור תשלום', paid_whatsapp_sent: 'נשלח וואטסאפ אישור תשלום', sketch_link_sent: 'נשלח קישור לבחירת סקיצות בוואטסאפ', sketch_link_failed: 'שליחת קישור סקיצות נכשלה',
-        staff_notified: 'נשלחה הודעה לצוות', manual_paid: 'סומנה כשולמה ידנית',
+        staff_notified: 'נשלחה הודעה לצוות', manual_paid: 'סומנה כשולמה ידנית', template_edited: 'בוצע שינוי בתבנית',
     },
     actor: { admin: '👤', customer: '🙋', system: '⚙️' },
 };
@@ -398,7 +398,7 @@ class QuotesDashboard extends HTMLElement {
             const proofs = quote.paymentStatus === 'awaiting_transfer_approval'
                 ? [{ at: new Date().toISOString(), stage: 'deposit', amount: quote.depositAmount, status: 'pending', url: 'https://static.wixstatic.com/media/6b73e9_3d8054d68ecb422a82c328f8c4c163f3~mv2.png', isPdf: false }]
                 : [];
-            return ok({ quote, log: [], payments: [], proofs, signatureUrl: quote.status === 'signed' ? 'https://static.wixstatic.com/media/6b73e9_3d8054d68ecb422a82c328f8c4c163f3~mv2.png' : '' });
+            return ok({ quote, log: quote._log || [], payments: [], proofs, signatureUrl: quote.status === 'signed' ? 'https://static.wixstatic.com/media/6b73e9_3d8054d68ecb422a82c328f8c4c163f3~mv2.png' : '' });
         }
         if (type === 'staff') return ok({ actors: [{ id: 'a1', name: 'מנהל בדיקה', trainings: [{ id: 'x1', title: 'ברד' }] }], busyStaff: {} });
         if (type === 'templates') return ok({ templates: this.mockTemplates(), placeholders: ['customerName', 'totalAmount', 'depositAmount'], fieldOptions: [{ key: 'customerName', label: 'שם הלקוח' }, { key: 'totalAmount', label: 'סה"כ לתשלום' }, { key: 'depositAmount', label: 'מקדמה' }], defaultFields: ['customerName'], optionalFields: ['depositAmount'] });
@@ -417,16 +417,41 @@ class QuotesDashboard extends HTMLElement {
             this._mockTpls = this.mockTemplates().filter((t) => t._id !== payload.id);
             return ok({ ok: true });
         }
+        if (type === 'quoteTemplate') {
+            const quote = MOCK_ROWS.find((r) => r._id === payload.id) || MOCK_ROWS[0];
+            const tpl = this.mockTemplates().find((t) => t._id === (payload.templateId || quote.templateId)) || this.mockTemplates()[0];
+            const custom = String(quote.templateBodyHtml || '').trim();
+            const config = custom ? quote._tplConfig : (tpl.config || { title: tpl.name, intro: 'פתיחה לדוגמה', terms: 'תנאים לדוגמה', footer: '', fields: ['customerName'] });
+            return ok({ templateId: tpl._id, name: tpl.name, customized: !!custom, legacy: false, config, placeholders: ['customerName', 'totalAmount', 'depositAmount'], fieldOptions: [{ key: 'customerName', label: 'שם הלקוח' }, { key: 'totalAmount', label: 'סה"כ לתשלום' }, { key: 'depositAmount', label: 'מקדמה' }], defaultFields: ['customerName'], optionalFields: ['depositAmount'] });
+        }
+        if (type === 'saveQuoteTemplate') {
+            const quote = MOCK_ROWS.find((r) => r._id === payload.id) || MOCK_ROWS[0];
+            quote._tplConfig = payload.config;
+            quote.templateBodyHtml = 'custom';
+            quote._log = [{ action: 'template_edited', actorType: 'admin', actorName: 'מנהל בדיקה', _createdDate: new Date().toISOString(), details: {} }, ...(quote._log || [])];
+            return ok({ quote, customized: true });
+        }
+        if (type === 'resetQuoteTemplate') {
+            const quote = MOCK_ROWS.find((r) => r._id === payload.id) || MOCK_ROWS[0];
+            quote.templateBodyHtml = '';
+            quote._tplConfig = null;
+            quote._log = [{ action: 'template_edited', actorType: 'admin', actorName: 'מנהל בדיקה', _createdDate: new Date().toISOString(), details: { reset: true } }, ...(quote._log || [])];
+            return ok({ quote });
+        }
         if (type === 'preview') return ok({ html: '<h1>תצוגה לדוגמה</h1>' });
-        if (type === 'update') return ok({ quote: { ...MOCK_ROWS[0], ...payload.patch } });
+        if (type === 'update') {
+            const quote = MOCK_ROWS.find((r) => r._id === payload.id) || MOCK_ROWS[0];
+            Object.assign(quote, payload.patch || {});
+            return ok({ quote });
+        }
         return ok({ summary: { scanned: 0, created: 0, skipped: 0 } });
     }
 
     mockTemplates() {
         if (!this._mockTpls) {
             this._mockTpls = [
-                { _id: 't1', name: 'חוזה יום הולדת', eventType: 'birthday', isDefault: true },
-                { _id: 't2', name: 'חוזה אירוע חברה', eventType: 'event', isDefault: false },
+                { _id: 't1', name: 'חוזה יום הולדת', eventType: 'birthday', isDefault: true, config: { title: 'חוזה יום הולדת', intro: 'פתיחה', terms: 'תנאים', footer: '', fields: ['customerName'] } },
+                { _id: 't2', name: 'חוזה אירוע חברה', eventType: 'event', isDefault: false, config: { title: 'חוזה אירוע', intro: 'פתיחה', terms: 'תנאים', footer: '', fields: ['customerName'] } },
             ];
         }
         return this._mockTpls;
@@ -561,6 +586,11 @@ class QuotesDashboard extends HTMLElement {
             this.s.detail.draft.workshops = [...set];
             this.s.wsOpen = true;
             this.render();
+        } else if (t.dataset.f === 'templateId' && this.s.detail?.quote?.templateBodyHtml && (t.value || '') !== (this.s.detail.quote.templateId || '')) {
+            this.ask({ title: 'החלפת תבנית', body: 'להחליף תבנית? הנוסח המותאם להצעה זו יבוטל.', ok: 'החלף', cancel: 'ביטול' }).then((ok) => {
+                if (!ok) { t.value = this.s.detail.draft.templateId || ''; return; }
+                this.readField(t);
+            });
         } else if (t.dataset.f && this.s.detail) { this.readField(t); }
         else if (t.dataset.ins && this.s.modal?.tpl) { this.insertPh(t.dataset.ins, t.value); t.value = ''; }
         else if (t.dataset.t && this.s.modal?.tpl) { this.s.modal.tpl[t.dataset.t] = t.type === 'checkbox' ? t.checked : t.value; }
@@ -586,6 +616,14 @@ class QuotesDashboard extends HTMLElement {
             return;
         }
         q[t.dataset.f] = t.type === 'checkbox' ? t.checked : t.value;
+        if (t.dataset.f === 'venueMode') { // contact defaults come from the lead and stay editable
+            if (q.venueMode === 'outside') {
+                if (!q.venueContactName) q.venueContactName = q.customerName || '';
+                if (!q.venueContactPhone) q.venueContactPhone = phoneDisp(q.customerPhone) === '—' ? '' : phoneDisp(q.customerPhone);
+            }
+            return this.render();
+        }
+        if (t.dataset.f === 'venueType') return this.render();
         if (t.dataset.f === 'hasDeposit') {
             if (q.hasDeposit && !(Number(q.depositValue) > 0)) { q.depositType = 'percent'; q.depositValue = 30; }
             return this.render();
@@ -678,6 +716,9 @@ class QuotesDashboard extends HTMLElement {
         if (a === 'tplSave') return this.saveTpl();
         if (a === 'tplDup') return this.dupTpl(el.dataset.id);
         if (a === 'tplDel') return this.delTpl(el.dataset.id);
+        if (a === 'quoteTplEdit') return this.openQuoteTpl();
+        if (a === 'quoteTplSave') return this.saveQuoteTpl();
+        if (a === 'quoteTplReset') return this.resetQuoteTpl();
         if (a === 'clearFilters') { this.s.filters = {}; this.s.search = ''; this.s.skip = 0; return this.load(); }
     }
 
@@ -689,7 +730,7 @@ class QuotesDashboard extends HTMLElement {
             const q = d.quote;
             this.s.detail = {
                 id, quote: q, log: d.log || [], payments: d.payments || [], proofs: d.proofs || [], signatureUrl: d.signatureUrl || '', busyStaff: {}, staff: [], staffLoading: true,
-                draft: { ...q, extras: (q.extras || []).map((x) => ({ ...x })), assignedStaffIds: [...(q.assignedStaffIds || [])], workshops: splitWs(q.requestedWorkshop), eventDate: ymd(q.eventDate), expiresAt: ymd(q.expiresAt), balanceDueDate: ymd(q.balanceDueDate), hasDeposit: Number(q.depositValue) > 0 },
+                draft: { ...q, extras: (q.extras || []).map((x) => ({ ...x })), assignedStaffIds: [...(q.assignedStaffIds || [])], workshops: splitWs(q.requestedWorkshop), eventDate: ymd(q.eventDate), expiresAt: ymd(q.expiresAt), balanceDueDate: ymd(q.balanceDueDate), hasDeposit: Number(q.depositValue) > 0, venueMode: q.venueMode || (String(q.eventAddress || '').trim() ? 'outside' : 'studio') },
             };
             this.render();
             this.loadStaff(id, q.eventDate);
@@ -788,6 +829,11 @@ class QuotesDashboard extends HTMLElement {
                 balanceDueDate: d.balanceDueDate || null, expiresAt: d.expiresAt || null,
                 allowOnlinePayment: !!d.allowOnlinePayment, allowBankTransfer: !!d.allowBankTransfer, notes: d.notes || '',
                 assignedStaffIds: d.assignedStaffIds || [], templateId: d.templateId || '',
+                venueMode: d.venueMode === 'outside' ? 'outside' : 'studio',
+                ...(d.venueMode === 'outside' ? {
+                    venueType: d.venueType || '', eventAddress: d.eventAddress || '', venueFloor: d.venueFloor || '', venueApartment: d.venueApartment || '',
+                    venueNotes: d.venueNotes || '', venueContactName: d.venueContactName || '', venueContactPhone: d.venueContactPhone || '',
+                } : {}),
             };
         if (locked && this.s.detail.quote.status !== 'cancelled') patch.assignedStaffIds = d.assignedStaffIds || [];
         this.s.saving = true; this.render();
@@ -949,6 +995,39 @@ class QuotesDashboard extends HTMLElement {
             await this.req('deleteTemplate', { id });
             this.s.modal.templates = this.s.modal.templates.filter((t) => t._id !== id); this.s.modal.tpl = null;
             this.render();
+        } catch (err) { await this.fail(err); }
+    }
+
+    async openQuoteTpl() {
+        if (this.isLocked() || !this.s.detail?.quote) return;
+        const d = this.s.detail;
+        if ((d.draft?.templateId || '') !== (d.quote.templateId || '')) { if (!(await this.save())) return; }
+        try {
+            const r = await this.req('quoteTemplate', { id: this.s.detail.id, templateId: this.s.detail.quote.templateId });
+            this.s.modal = { kind: 'quoteTpl', defaultFields: r.defaultFields || [], placeholders: r.placeholders || [], fieldOptions: r.fieldOptions || [], optionalFields: r.optionalFields || [] };
+            const config = r.config ? { ...this.blankConfig(), ...r.config, fields: [...(r.config.fields || [])] } : { ...this.blankConfig(), title: r.name || 'הצעת מחיר' };
+            this.s.modal = { ...this.s.modal, customized: !!r.customized, legacy: !!r.legacy, name: r.name || '', tpl: { config } };
+            this.render();
+        } catch (err) { await this.fail(err); }
+    }
+
+    async saveQuoteTpl() {
+        this.root.querySelectorAll('.rte[data-rc]').forEach((ed) => this.syncRte(ed));
+        try {
+            await this.req('saveQuoteTemplate', { id: this.s.detail.id, config: this.s.modal.tpl.config });
+            this.s.modal = null;
+            this.toast('נוסח החוזה נשמר להצעה זו');
+            await this.openDetail(this.s.detail.id);
+        } catch (err) { await this.fail(err); }
+    }
+
+    async resetQuoteTpl() {
+        if (!(await this.ask({ title: 'חזרה לתבנית', body: 'לבטל את הנוסח המותאם ולחזור לתבנית המקורית?', ok: 'חזרה לתבנית', cancel: 'ביטול' }))) return;
+        try {
+            await this.req('resetQuoteTemplate', { id: this.s.detail.id });
+            this.s.modal = null;
+            this.toast('הנוסח חזר לתבנית המקורית');
+            await this.openDetail(this.s.detail.id);
         } catch (err) { await this.fail(err); }
     }
 
@@ -1146,8 +1225,20 @@ class QuotesDashboard extends HTMLElement {
             return `<div class="mask" data-act="closeModal"></div><div class="modal"><div class="dh"><h2>תצוגה מקדימה</h2><button data-act="closeModal">✕</button></div>
                 <iframe sandbox="" style="width:100%;height:70vh;border:0;background:#fff" srcdoc="${esc(`<html dir="rtl"><head><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;600;700&display=swap"></head><body style="font-family:Rubik,Arial,sans-serif;padding:16px">${m.html}</body></html>`)}"></iframe></div>`;
         }
+        if (m.kind === 'quoteTpl') {
+            const t = m.tpl;
+            return `<div class="mask" data-act="closeModal"></div><div class="modal"><div class="dh"><h2>נוסח החוזה להצעה זו</h2><button data-act="closeModal">✕</button></div>
+                <div class="db"><div class="sec"><h3>${esc(m.name || 'תבנית')}</h3><div class="sub" style="margin-bottom:8px">השינוי נשמר רק על ההצעה הזו, והתבנית המשותפת לא משתנה.</div><div class="grid">
+                  <label class="full">כותרת<input data-c="title" value="${esc(t.config.title)}"></label>
+                  ${this.rteHtml('intro', 'פתיחה', t.config.intro, '')}
+                  ${this.rteHtml('terms', 'תנאים', t.config.terms, ' tall')}
+                  <div class="full phLegend"><span class="ph">כחול</span> שדה שתמיד מוצג · <span class="optg"><span class="optt">טקסט</span><span class="ph opt">סגול</span></span> שדה אופציונלי עם טקסט מחובר.</div>
+                  <label class="full">שורת סיום<input data-c="footer" value="${esc(t.config.footer)}"></label>
+                  ${m.legacy ? '<div class="full lockmsg">תבנית ישנה: שמירה תחליף את הנוסח של ההצעה במבנה האחיד.</div>' : ''}</div>
+                  <div style="margin-top:10px;display:flex;gap:8px"><button class="btn-p" data-act="quoteTplSave">שמור נוסח להצעה</button>${m.customized ? '<button data-act="quoteTplReset">חזרה לתבנית המקורית</button>' : ''}</div></div></div></div>`;
+        }
         const t = m.tpl;
-        const list = m.templates.map((x) => `<div class="extra"><span>${esc(x.name)} <span class="sub">${esc(L.type[x.eventType] || '')}</span> ${x.isDefault ? '<span class="badge green">ברירת מחדל</span>' : ''}</span>
+        const list = (m.templates || []).map((x) => `<div class="extra"><span>${esc(x.name)} <span class="sub">${esc(L.type[x.eventType] || '')}</span> ${x.isDefault ? '<span class="badge green">ברירת מחדל</span>' : ''}</span>
             <button data-act="tplEdit" data-id="${esc(x._id)}">עריכה</button><button data-act="tplDup" data-id="${esc(x._id)}">שכפול</button><button data-act="tplDel" data-id="${esc(x._id)}">מחיקה</button></div>`).join('') || '<div class="sub">אין תבניות</div>';
         const form = t ? `<div class="sec"><h3>${t._id ? 'עריכת תבנית' : 'תבנית חדשה'}</h3><div class="grid">
               <label>שם<input data-t="name" value="${esc(t.name)}"></label>
@@ -1342,6 +1433,23 @@ class QuotesDashboard extends HTMLElement {
         return `<ul class="tline">${items.map(([ic, t, v]) => `<li><span class="ic">${ic}</span><div><span>${t}</span><b>${esc(v)}</b></div></li>`).join('')}</ul>`;
     }
 
+    venuePane(d, dis) {
+        const out = d.venueMode === 'outside';
+        const opt = (v, label, cur) => `<option value="${v}"${cur === v ? ' selected' : ''}>${label}</option>`;
+        const inp = (key, label, type = 'text') => `<label>${label}<input type="${type}" data-f="${key}" value="${esc(d[key] ?? '')}"${dis}></label>`;
+        const kind = d.venueType || '';
+        const needsUnit = kind === 'building' || kind === 'office';
+        const head = `<div class="grid"><label>איפה האירוע מתקיים<select data-f="venueMode"${dis}>${opt('studio', 'בסטודיו', d.venueMode)}${opt('outside', 'מחוץ לסטודיו', d.venueMode)}</select></label></div>`;
+        if (!out) return `${head}<div class="sub" style="margin-top:8px">האירוע מתקיים בסטודיו, ללא פרטי כתובת.</div>`;
+        return `${head}<div class="grid" style="margin-top:10px">
+            <label>סוג המקום<select data-f="venueType"${dis}><option value=""${kind ? '' : ' selected'}>בחרו</option>${opt('home', 'בית פרטי', kind)}${opt('building', 'בניין', kind)}${opt('office', 'משרד', kind)}</select></label>
+            ${inp('eventAddress', 'כתובת')}
+            ${needsUnit ? `${inp('venueApartment', kind === 'office' ? 'מספר משרד' : 'דירה')}${inp('venueFloor', 'קומה')}` : ''}
+            ${inp('venueContactName', 'איש קשר: שם מלא')}${inp('venueContactPhone', 'איש קשר: טלפון', 'tel')}
+            <label class="full">הערות לכתובת (למשל קוד כניסה)<input data-f="venueNotes" value="${esc(d.venueNotes ?? '')}"${dis}></label></div>
+            <div class="sub" style="margin-top:8px">שם וטלפון מושלמים מפרטי הלקוח וניתנים לעריכה. הלקוח יראה את השדות בטופס החתימה, ויחויב להשלים את שדות החובה לפני החתימה.</div>`;
+    }
+
     paneHtml(tab, dt) {
         const q = dt.quote; const d = dt.draft; const locked = this.isLocked(); const dis = locked ? ' disabled' : '';
         const f = (key, label, type = 'text', extra = '') => `<label>${label}<input type="${type}" data-f="${key}" value="${esc(d[key] ?? '')}"${dis} ${extra}></label>`;
@@ -1352,8 +1460,10 @@ class QuotesDashboard extends HTMLElement {
             const cur = d.templateId || '';
             const opts = tpls.map((t) => `<option value="${esc(t.id)}"${t.id === cur ? ' selected' : ''}>${esc(t.name)} · ${esc(L.type[t.eventType] || '')}${t.isDefault ? ' (ברירת מחדל)' : ''}</option>`).join('');
             const stale = cur && this.s.tplOpts && !tpls.some((t) => t.id === cur) ? `<option value="${esc(cur)}" selected>תבנית שאינה פעילה</option>` : '';
+            const customNote = q.templateBodyHtml ? '<div class="sub" style="margin-top:6px">נוסח החוזה של ההצעה הזו שונה מהתבנית המשותפת.</div>' : '';
+            const editBtn = locked ? '' : '<div style="margin-top:8px"><button type="button" data-act="quoteTplEdit">עריכת נוסח להצעה זו</button></div>';
             const tplPane = pane('📄 תבנית החוזה ללקוח', `<label>איזו תבנית תישלח ללקוח<select data-f="templateId"${dis}><option value=""${cur ? '' : ' selected'}>ברירת המחדל לפי סוג האירוע</option>${opts}${stale}</select></label>
-                <div class="sub" style="margin-top:6px">${locked ? 'ההצעה נחתמה — נוסח החוזה נשמר כפי שנחתם.' : 'התבנית קובעת את נוסח החוזה שהלקוח רואה וחותם עליו. אפשר לבדוק בכפתור "תצוגה מקדימה". יש לשמור לפני שליחה.'}</div>`);
+                <div class="sub" style="margin-top:6px">${locked ? 'ההצעה נחתמה — נוסח החוזה נשמר כפי שנחתם.' : 'התבנית קובעת את נוסח החוזה שהלקוח רואה וחותם עליו. אפשר לבדוק בכפתור "תצוגה מקדימה". יש לשמור לפני שליחה.'}</div>${customNote}${editBtn}`);
             const sigPane = dt.signatureUrl ? pane('✍️ חתימת הלקוח', `<div class="sigbox"><img src="${esc(dt.signatureUrl)}" alt="חתימה" style="max-width:300px;max-height:130px;background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:6px">
                 <div class="sub" style="margin-top:6px">${esc(q.signerName || '')}${q.signerEmail ? ` · ${esc(q.signerEmail)}` : ''}${q.signerPhone ? ` · ${esc(q.signerPhone)}` : ''}${q.signedAt ? ` · נחתם ${dmyTime(q.signedAt)}` : ''}</div>
                 <a href="${esc(dt.signatureUrl)}" target="_blank" rel="noopener">פתיחה בגודל מלא</a></div>`) : '';
@@ -1366,6 +1476,7 @@ class QuotesDashboard extends HTMLElement {
                 <div style="display:flex;align-items:end">${chk('workshopClosed', 'סדנה סגורה (פרטית)')}</div></div>
                 <div class="sub" style="margin-top:10px">המחיר מחושב לפי הילדים בלבד. מלווים לא נכללים.</div>
                 <div class="sub" style="margin-top:10px">📅 תאריך האירוע נקבע בלשונית "תאריכים"${d.eventDate ? `: <b>${dmy(d.eventDate)}</b>` : ''}.</div>`)
+                + pane('📍 מיקום האירוע', this.venuePane(d, dis))
                 + pane('👥 צוות משובץ', this.staffPicker(dt, d, q.status === 'cancelled'));
         }
         if (tab === 'dates') {
@@ -1395,6 +1506,7 @@ class QuotesDashboard extends HTMLElement {
         const logDetail = (l) => {
             const ch = l.details?.changes;
             if (l.action === 'manual_paid' && l.details?.note) return `<ul class="chg"><li><b>סכום:</b> ${money(l.details.amount)}</li><li><b>פרטי התשלום:</b> ${esc(l.details.note)}</li></ul>`;
+            if (l.action === 'template_edited') return `<div class="sub">${l.details?.reset || l.details?.customized === false ? 'הנוסח הוחזר לתבנית המקורית.' : 'נוסח החוזה עודכן להצעה זו בלבד.'}</div>`;
             if (!Array.isArray(ch) || !ch.length) return '';
             return `<ul class="chg">${ch.map((c) => `<li><b>${esc(c.label)}:</b> ${c.text ? esc(c.text) : `מ-${esc(c.from)} ל-${esc(c.to)}`}</li>`).join('')}</ul>`;
         };

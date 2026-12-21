@@ -75,6 +75,12 @@ export async function buildQuoteUrl(publicToken) {
     return `${abs}?id=${encodeURIComponent(publicToken)}`;
 }
 
+/** Per-quote override wins; otherwise the shared template body. */
+export function quoteTemplateHtml(quote, tpl) {
+    const custom = String(quote?.templateBodyHtml || '').trim();
+    return custom || tpl?.bodyHtml || '';
+}
+
 export async function resolveTemplate(templateId, eventType) {
     if (templateId) {
         const t = await wixData.get('QuoteTemplates', templateId, SA);

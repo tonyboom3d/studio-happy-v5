@@ -265,6 +265,14 @@ async function loadSketchImagesByOrderId(orderIds) {
     return byOrderId;
 }
 
+// Matches calendarBookingImport.js — orders added manually from the Wix Bookings calendar.
+const CALENDAR_IMPORT_TAG = 'נוסף ידנית מיומן Wix Bookings';
+
+/** 'calendar' (entered manually via Wix Bookings) | 'regular' (ordinary site order). */
+function workshopOrderSource(order) {
+    return String(order?.internalNotes || '').includes(CALENDAR_IMPORT_TAG) ? 'calendar' : 'regular';
+}
+
 /**
  * Workshop details for the employee's SCHEDULED dates: paid, non-cancelled
  * WorkshopOrders whose workshopStart falls on one of those dates.
@@ -335,7 +343,60 @@ async function loadScheduledWorkshopDetails(scheduledSubmissions) {
         customerNotes: order.customerNotes || '',
         participants: participantsByOrderId[order._id] || [],
         sketches: sketchesByOrderId[order._id] || [],
+        source: workshopOrderSource(order),
     })).sort((a, b) => new Date(a.workshopStart) - new Date(b.workshopStart));
+}
+
+/**
+ * Confirmed (signed + paid) private-event Quotes this employee is assigned to,
+ * on their SCHEDULED dates. Quotes are assigned directly (assignedStaffIds),
+ * not through the board/type session model regular workshops use.
+ */
+async function loadScheduledQuoteWorkshops(scheduledSubmissions, employeeId) {
+    const dateKeys = [...new Set(scheduledSubmissions.map(s => s.date).filter(Boolean))];
+    if (!dateKeys.length || !employeeId) return [];
+
+    const sorted = [...dateKeys].sort();
+    const rangeStart = new Date(`${sorted[0]}T00:00:00Z`);
+    rangeStart.setUTCDate(rangeStart.getUTCDate() - 1);
+    const rangeEnd = new Date(`${sorted[sorted.length - 1]}T23:59:59Z`);
+    rangeEnd.setUTCDate(rangeEnd.getUTCDate() + 1);
+    const dateKeySet = new Set(dateKeys);
+
+    const result = await wixData.query('Quotes')
+        .hasSome('assignedStaffIds', [employeeId])
+        .eq('status', 'signed')
+        .ge('eventDate', rangeStart)
+        .le('eventDate', rangeEnd)
+        .limit(200)
+        .find(SA)
+        .catch(() => ({ items: [] }));
+
+    return (result.items || [])
+        .filter(q => !q.cancelledAt && Number(q.paidAmount) > 0)
+        .map(q => {
+            const date = toDateKey(q.eventDate);
+            if (!dateKeySet.has(date)) return null;
+            return {
+                orderId: `quote-${q._id}`,
+                serviceId: '',
+                date,
+                workshopStart: q.eventDate,
+                workshopEnd: q.eventDate,
+                workshopType: q.requestedWorkshop || (q.eventType === 'birthday' ? 'יום הולדת' : 'אירוע פרטי'),
+                organizerName: q.customerName || '',
+                organizerPhone: q.customerPhone || '',
+                adults: Number(q.adults) || 0,
+                children: Number(q.participants) || 0,
+                quantity: (Number(q.adults) || 0) + (Number(q.participants) || 0),
+                customerNotes: q.customerNotes || '',
+                participants: [],
+                sketches: [],
+                source: q.eventType === 'birthday' ? 'quote-birthday' : 'quote-event',
+            };
+        })
+        .filter(Boolean)
+        .sort((a, b) => new Date(a.workshopStart) - new Date(b.workshopStart));
 }
 
 function hmToMinutes(t) {
@@ -495,13 +556,17 @@ export const getMyPortalData = webMethod(Permissions.Anyone, async () => {
     const [ly, lm] = lastMonth.split('-').map(Number);
     const rangeFrom = toDateKey(now);
     const rangeTo = `${lastMonth}-${String(new Date(Date.UTC(ly, lm, 0)).getUTCDate()).padStart(2, '0')}`;
-    const [board, { typesById, serviceIdToTypeId }, rawScheduledWorkshops] = await Promise.all([
+    const [board, { typesById, serviceIdToTypeId }, rawScheduledWorkshops, scheduledQuoteWorkshops] = await Promise.all([
         buildBoard(rangeFrom, rangeTo, { includeOffers: true }),
         loadWorkshopTypeMap(),
         loadScheduledWorkshopDetails(scheduled),
+        loadScheduledQuoteWorkshops(scheduled, roleRow._id),
     ]);
     const mySkills = getRoleSkillWorkshopIds(roleRow);
-    const scheduledWorkshops = filterAssignedWorkshopDetails(rawScheduledWorkshops, board, serviceIdToTypeId, roleRow._id);
+    const scheduledWorkshops = [
+        ...filterAssignedWorkshopDetails(rawScheduledWorkshops, board, serviceIdToTypeId, roleRow._id),
+        ...scheduledQuoteWorkshops,
+    ];
 
     const dayStates = {};
     for (const [dateKey, day] of Object.entries(board.days)) {

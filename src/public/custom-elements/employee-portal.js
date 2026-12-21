@@ -635,6 +635,14 @@ function workshopLabel(name) {
     return `סדנת ${clean}`;
 }
 
+/** 🎂 birthday quote · 💼 event quote · ✋ entered manually from the Wix Bookings calendar. */
+function workshopSourceEmoji(source) {
+    if (source === 'quote-birthday') return '🎂 ';
+    if (source === 'quote-event') return '💼 ';
+    if (source === 'calendar') return '✋ ';
+    return '';
+}
+
 /** Groups workshop orders by type + start time (same session on the same day). */
 function groupWorkshopsBySession(workshops) {
     const map = new Map();
@@ -3139,7 +3147,7 @@ class EmployeePortal extends HTMLElement {
             const meta = `${timeRange} · ${totalQty} משתתפים${totalChildren ? ` · ${totalChildren} ילדים` : ''}`;
             return `<div class="ep-ws-acc ${open ? 'open' : ''}">
                 <button type="button" class="ep-ws-acc-head" data-action="toggle-ws-accordion" data-acc-key="${escapeHtml(accKey)}">
-                    <span>${escapeHtml(workshopLabel(group.workshopType))}</span>
+                    <span>${workshopSourceEmoji(group.orders[0]?.source)}${escapeHtml(workshopLabel(group.workshopType))}</span>
                     <span style="display:flex;align-items:center;gap:8px">
                         <span class="ep-ws-acc-meta">${escapeHtml(meta)}</span>
                         <span class="ep-ws-acc-chevron" aria-hidden="true">▼</span>

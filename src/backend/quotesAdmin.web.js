@@ -24,7 +24,7 @@ const SA = { suppressAuth: true, suppressHooks: true };
 const EDITABLE_FIELDS = [
     'customerName', 'customerEmail', 'customerPhone', 'companyName', 'companyRole', 'eventLocation', 'eventAddress',
     'participants', 'adults', 'eventDate', 'eventStartTime', 'eventEndTime', 'workshopId', 'requestedWorkshop', 'workshopClosed',
-    'requiredInstructors', 'extras', 'basePrice', 'priceOverride', 'depositType', 'depositValue',
+    'requiredInstructors', 'extras', 'basePrice', 'priceOverride', 'depositType', 'depositValue', 'eventType',
     'balanceDueDate', 'expiresAt', 'allowOnlinePayment', 'allowBankTransfer', 'notes', 'assignedStaffIds', 'templateId',
 ];
 
@@ -78,6 +78,7 @@ export const updateQuote = webMethod(Permissions.Admin, async (quoteId, patch = 
     DATE_FIELDS.forEach((k) => { if (k in changes) changes[k] = toDate(changes[k]); });
     if ('customerPhone' in changes) changes.customerPhone = toManyChatPhone(changes.customerPhone);
     if ('requiredInstructors' in changes) changes.requiredInstructors = Math.max(0, parseInt(changes.requiredInstructors, 10) || 0);
+    if ('eventType' in changes && !['birthday', 'event'].includes(changes.eventType)) throw new Error('VALIDATION:סוג האירוע אינו תקין.');
     if ('requestedWorkshop' in changes) {
         const tags = [...new Set(String(changes.requestedWorkshop || '').split(',').map((s) => s.trim()).filter(Boolean))].slice(0, 20);
         changes.requestedWorkshop = tags.map((t) => t.slice(0, 80)).join(', ');

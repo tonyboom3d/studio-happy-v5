@@ -10,7 +10,7 @@ const LABELS = {
     basePrice: 'מחיר סדנה לילד', priceOverride: 'סכום מלא מותאם', depositType: 'סוג מקדמה', depositValue: 'ערך מקדמה',
     balanceDueDate: 'מועד תשלום יתרה', expiresAt: 'תוקף ההצעה', allowOnlinePayment: 'תשלום מקוון',
     allowBankTransfer: 'העברה בנקאית', notes: 'הערות פנימיות', extras: 'תוספות', assignedStaffIds: 'צוות משובץ',
-    workshopId: 'סדנה', totalAmount: 'סה"כ', templateId: 'תבנית חוזה',
+    workshopId: 'סדנה', totalAmount: 'סה"כ', templateId: 'תבנית חוזה', eventType: 'סוג אירוע',
 };
 const MONEY = ['basePrice', 'priceOverride', 'totalAmount'];
 const DATES = ['eventDate', 'balanceDueDate', 'expiresAt'];
@@ -33,6 +33,7 @@ function show(k, v) {
     if (DATES.includes(k)) { const s = dateStr(v); return s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : '—'; }
     if (typeof v === 'boolean') return v ? 'כן' : 'לא';
     if (k === 'depositType') return v === 'fixed' ? 'סכום קבוע' : 'אחוז';
+    if (k === 'eventType') return v === 'birthday' ? 'יום הולדת' : v === 'event' ? 'אירוע' : String(v);
     if (MONEY.includes(k)) return `₪${(Number(v) || 0).toLocaleString('he-IL')}`;
     const s = String(v);
     return s.length > 80 ? `${s.slice(0, 80)}…` : s;

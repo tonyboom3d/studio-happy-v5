@@ -779,6 +779,7 @@ class QuotesDashboard extends HTMLElement {
             ? { notes: d.notes || '' }
             : {
                 customerName: d.customerName, customerEmail: d.customerEmail, customerPhone: d.customerPhone, companyName: d.companyName,
+                eventType: d.eventType === 'birthday' ? 'birthday' : 'event',
                 requestedWorkshop: (d.workshops || []).join(', '),
                 participants: num(d.participants) ?? 0, adults: num(d.adults) ?? 0, eventDate: d.eventDate || null,
                 eventStartTime: d.eventStartTime || '', eventEndTime: d.eventEndTime || '', workshopClosed: !!d.workshopClosed,
@@ -1361,7 +1362,7 @@ class QuotesDashboard extends HTMLElement {
                 + (q.customerNotes ? pane('💬 הערות הלקוח', `<div class="lockmsg" style="background:#f8fafc;color:#334155;margin:0">${esc(q.customerNotes)}</div>`) : '');
         }
         if (tab === 'event') {
-            return pane('🎨 פרטי האירוע', `<div class="grid">${f('eventStartTime', 'שעת התחלה', 'time')}${f('eventEndTime', 'שעת סיום', 'time')}${f('participants', 'ילדים', 'number', 'min="0"')}${f('adults', 'מלווים', 'number', 'min="0"')}${f('requiredInstructors', 'מדריכים נדרשים', 'number', 'min="0"')}
+            return pane('🎨 פרטי האירוע', `<div class="grid"><label>סוג אירוע<select data-f="eventType"${dis}><option value="birthday"${d.eventType === 'birthday' ? ' selected' : ''}>יום הולדת</option><option value="event"${d.eventType === 'event' ? ' selected' : ''}>אירוע</option></select></label>${f('eventStartTime', 'שעת התחלה', 'time')}${f('eventEndTime', 'שעת סיום', 'time')}${f('participants', 'ילדים', 'number', 'min="0"')}${f('adults', 'מלווים', 'number', 'min="0"')}${f('requiredInstructors', 'מדריכים נדרשים', 'number', 'min="0"')}
                 <div style="display:flex;align-items:end">${chk('workshopClosed', 'סדנה סגורה (פרטית)')}</div></div>
                 <div class="sub" style="margin-top:10px">המחיר מחושב לפי הילדים בלבד. מלווים לא נכללים.</div>
                 <div class="sub" style="margin-top:10px">📅 תאריך האירוע נקבע בלשונית "תאריכים"${d.eventDate ? `: <b>${dmy(d.eventDate)}</b>` : ''}.</div>`)

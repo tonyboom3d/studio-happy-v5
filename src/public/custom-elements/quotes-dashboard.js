@@ -172,6 +172,7 @@ tr.row.alert td{background:#fff1f2}tr.row.alert:hover td{background:#ffe4e6}
 .optg{display:inline-flex;align-items:center;gap:5px;background:#faf5ff;border:1.5px dashed #a855f7;border-radius:8px;padding:0 6px;margin:0 2px;cursor:pointer;user-select:all;font-size:.95em}
 .optg:hover{background:#f3e8ff;border-style:solid}
 .optg .ph{margin:0}
+.rte .ph.opt[data-ph]{cursor:pointer}
 .optt{color:#6b21a8}
 .segpop{position:fixed;inset:0;z-index:60;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center}
 .segbox{background:#fff;border-radius:12px;padding:18px 20px;width:min(560px,94%);box-shadow:0 20px 50px rgba(0,0,0,.25);font-size:17px;display:grid;gap:10px}
@@ -603,6 +604,8 @@ class QuotesDashboard extends HTMLElement {
         if (e.target.closest('.segpop')) return;
         const segChip = e.target.closest('.rte .optg');
         if (segChip) return this.openSeg(segChip, false);
+        const bareChip = e.target.closest('.rte .ph.opt[data-ph]'); // legacy unlinked optional field: click to link text
+        if (bareChip) return this.openSeg(bareChip, false);
         const el0 = e.target.closest('[data-act]');
         if (el0?.dataset.act === 'dlgOk') {
             const dg = this.s.dialog;
@@ -1088,7 +1091,7 @@ class QuotesDashboard extends HTMLElement {
         const pop = document.createElement('div');
         pop.className = 'segpop';
         pop.innerHTML = `<div class="segbox" role="dialog">
-            <h3>טקסט מחובר לשדה <span class="ph opt">${esc(this.phLabel(chip.dataset.seg))}</span></h3>
+            <h3>טקסט מחובר לשדה <span class="ph opt">${esc(this.phLabel(chip.dataset.seg || chip.dataset.ph))}</span></h3>
             <p class="sub">הטקסט והשדה יוצגו ללקוח יחד, ורק כשיש לשדה ערך בהצעה. אם אין ערך, שניהם לא יוצגו.</p>
             <label><span>טקסט לפני השדה <i>*</i></span><input class="segpre" value="${esc(chip.dataset.pre || '')}" placeholder="למשל: מקדמה בסך"></label>
             <label>טקסט אחרי השדה (לא חובה)<input class="segsuf" value="${esc(chip.dataset.suf || '')}" placeholder="למשל: ישולם עם החתימה."></label>
@@ -1099,7 +1102,7 @@ class QuotesDashboard extends HTMLElement {
         const upd = () => {
             const pre = pop.querySelector('.segpre').value.trim();
             const suf = pop.querySelector('.segsuf').value.trim();
-            pop.querySelector('.segprev').innerHTML = `<span class="sub">ללקוח יוצג:</span> ${esc(pre)} <b>[${esc(this.phLabel(chip.dataset.seg))}]</b> ${esc(suf)}`;
+            pop.querySelector('.segprev').innerHTML = `<span class="sub">ללקוח יוצג:</span> ${esc(pre)} <b>[${esc(this.phLabel(chip.dataset.seg || chip.dataset.ph))}]</b> ${esc(suf)}`;
         };
         pop.addEventListener('input', upd);
         pop.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); this.segAction('ok'); } if (e.key === 'Escape') this.segAction('cancel'); });
@@ -1122,7 +1125,7 @@ class QuotesDashboard extends HTMLElement {
             const suf = clean(s.pop.querySelector('.segsuf').value);
             if (!pre) { s.pop.querySelector('.segerr').textContent = 'יש להזין טקסט לפני השדה.'; return; }
             const tmp = document.createElement('span');
-            tmp.innerHTML = this.segTag(s.chip.dataset.seg, pre, suf);
+            tmp.innerHTML = this.segTag(s.chip.dataset.seg || s.chip.dataset.ph, pre, suf);
             s.chip.replaceWith(tmp.firstChild);
         } else if (act === 'del' || (act === 'cancel' && s.isNew)) {
             s.chip.remove();

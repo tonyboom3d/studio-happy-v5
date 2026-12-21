@@ -16,7 +16,7 @@ export function calState(ce) {
             filters: { workshopIds: [], employeeIds: [], staff: '', people: '', showUnattached: false, showVacations: false },
             openGroups: {},
             msOpen: null,
-            cache: { days: {}, subsByDate: {}, loaded: {}, employees: [], workshopTypes: [], vacations: [], settings: EMPTY_SETTINGS(), permissions: {}, ready: false },
+            cache: { days: {}, subsByDate: {}, loaded: {}, employees: [], workshopTypes: [], vacations: [], privateEvents: [], settings: EMPTY_SETTINGS(), permissions: {}, ready: false },
             loadingKey: null,
             drawer: null,            // { kind: 'session', dateKey, typeId, start, from? } | { kind: 'day', dateKey, from? }
             drawerX: 0,              // horizontal drag offset (px)
@@ -58,6 +58,9 @@ export function mergeRange(cal, data) {
     }
     if (data.employees) c.employees = data.employees;
     if (data.workshopTypes) c.workshopTypes = data.workshopTypes;
+    if (data.privateEvents) {
+        c.privateEvents = (c.privateEvents || []).filter((e) => !(e.dateKey >= fromKey && e.dateKey <= toKey)).concat(data.privateEvents);
+    }
     if (data.permissions) c.permissions = data.permissions;
 
     const s = data.settings || {};
@@ -163,6 +166,36 @@ export function buildEvents(cal, keys, { applyFilters = true } = {}) {
                     people: (slot.adults || 0) + (slot.children || 0),
                 });
             }
+        }
+        for (const q of (cal.cache.privateEvents || [])) {
+            if (q.dateKey !== k) continue;
+            const assignedIds = q.assignedIds || [];
+            if (applyFilters && employeeIds.length && !assignedIds.some((id) => employeeIds.includes(id))) continue;
+            if (applyFilters && staff === 'noStaff' && assignedIds.length) continue;
+            if (applyFilters && staff === 'withStaff' && !assignedIds.length) continue;
+            const peopleCount = Number(q.people) || 0;
+            if (applyFilters && people === 'noParticipants' && peopleCount) continue;
+            if (applyFilters && people === 'withParticipants' && !peopleCount) continue;
+            const startMin = q.start ? ilParts(q.start)?.minutes ?? null : null;
+            const endMin = q.end ? ilParts(q.end)?.minutes ?? null : null;
+            out.push({
+                id: q.id,
+                dateKey: k,
+                typeId: q.id,
+                name: q.outside ? `${q.name} · מחוץ לסטודיו` : q.name,
+                start: q.start || null,
+                end: q.end || null,
+                startMin,
+                endMin: startMin == null ? null : (endMin != null && endMin > startMin ? endMin : startMin + 90),
+                allDay: startMin == null,
+                slot: { start: q.start || null, end: q.end || null, adults: q.adults || 0, children: q.children || 0, required: q.required || 0, assignedEmployeeIds: assignedIds },
+                type: { typeId: q.id, name: q.name },
+                assignedIds,
+                required: q.required || 0,
+                capacity: null,
+                people: peopleCount,
+                quote: q,
+            });
         }
     }
     return out;

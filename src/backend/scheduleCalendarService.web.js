@@ -10,6 +10,7 @@ import { buildBoard, loadSettings, loadWorkshopTypeMap, publishSchedulingUpdate 
 import { loadVacationsOverlappingRange, VACATION_STATUS } from 'backend/vacations.js';
 import { TUFTING_SERVICE_IDS } from 'backend/sketchEditingPolicy.js';
 import { shapeBoardDays } from 'backend/scheduleDayShape.js';
+import { listScheduleQuoteEvents } from 'backend/quoteScheduleEvents.js';
 
 const SA = { suppressAuth: true };
 const MAX_RANGE_DAYS = 42;
@@ -35,7 +36,7 @@ export const getScheduleRange = webMethod(Permissions.SiteMember, async (fromKey
     }
     if (daysBetween(fromKey, toKey) > MAX_RANGE_DAYS) throw new Error('BAD_REQUEST: טווח תאריכים ארוך מדי.');
 
-    const [board, settings, subsRaw, vacationsRaw, typeMap] = await Promise.all([
+    const [board, settings, subsRaw, vacationsRaw, typeMap, privateEvents] = await Promise.all([
         buildBoard(fromKey, toKey),
         loadSettings(),
         wixData.query('AvailabilitySubmissions')
@@ -45,6 +46,7 @@ export const getScheduleRange = webMethod(Permissions.SiteMember, async (fromKey
             .limit(1000).find(SA).catch(() => ({ items: [] })),
         loadVacationsOverlappingRange(fromKey, toKey),
         loadWorkshopTypeMap(),
+        listScheduleQuoteEvents(fromKey, toKey),
     ]);
 
     const tuftingTypeIds = new Set(Object.values(TUFTING_SERVICE_IDS).map(sid => typeMap.serviceIdToTypeId[sid]).filter(Boolean));
@@ -96,6 +98,7 @@ export const getScheduleRange = webMethod(Permissions.SiteMember, async (fromKey
         workshopTypes: Object.values(board.typesById),
         employees,
         days,
+        privateEvents,
         submissions,
         vacations,
         settings: {

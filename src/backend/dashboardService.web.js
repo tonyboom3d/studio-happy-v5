@@ -46,6 +46,7 @@ import {
     quoteIdFromOrderId,
 } from 'backend/quoteSketches.js';
 import { writeQuoteLog } from 'backend/quoteLog.js';
+import { venueModeOf } from 'backend/quoteVenue.js';
 
 const SA = { suppressAuth: true };
 const ORDER_DEBUG_USER_ID = 'e5af95ac-27b1-45e9-9de4-bd89adffc953';
@@ -254,6 +255,7 @@ function mapCalendarQuote(quote, staffNames, attach = null) {
             instructors: (quote.assignedStaffIds || []).map((i) => staffNames[i]).filter(Boolean),
             totalSketchesNeeded: sketchesNeeded, sketchesSelected, sketchesReady, checkedInCount: 0,
             hasAlert, hasNotReadyAlert, isUrgent: (hasAlert || hasNotReadyAlert) && hoursToStart <= 48, unlinkedAddOns: [], isQuote: true,
+            outsideStudio: venueModeOf(quote) === 'outside',
         },
         order: {
             id, workshopId: id, isQuoteOrder: true, workshopType: kind || 'quote',
@@ -276,6 +278,13 @@ function mapCalendarQuote(quote, staffNames, attach = null) {
                 workshop: quote.requestedWorkshop || '',
                 closed: !!quote.workshopClosed,
                 address: [quote.eventLocation, quote.eventAddress].filter(Boolean).join(', '),
+                outsideStudio: venueModeOf(quote) === 'outside',
+                venuePlace: venueModeOf(quote) === 'outside' ? 'מחוץ לסטודיו' : 'בסטודיו',
+                venueFloor: quote.venueFloor || '',
+                venueApartment: quote.venueApartment || '',
+                venueNotes: quote.venueNotes || '',
+                venueContactName: quote.venueContactName || '',
+                venueContactPhone: quote.venueContactPhone || '',
                 company: quote.companyName || '',
                 extras: (quote.extras || []).map((e) => e.title || e.name).filter(Boolean).join(', '),
                 systemNotes: quote.notes || '',

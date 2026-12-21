@@ -274,6 +274,7 @@ function ensureLoaded(ce) {
 }
 
 function ensureGroups(ce, dateKey, typeId, start) {
+    if (String(typeId || '').startsWith('quote:')) return;
     const key = groupsKey(dateKey, typeId, start);
     if (ce._workshopOrderGroups?.[key] !== undefined) return;
     ce._workshopOrderGroups = ce._workshopOrderGroups || {};

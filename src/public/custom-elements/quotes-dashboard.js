@@ -324,7 +324,7 @@ const errText = (e) => {
 };
 
 const MOCK_ROWS = [
-    { _id: 'm1', _createdDate: new Date().toISOString(), customerName: 'דנה כהן', customerPhone: '972521234567', eventType: 'birthday', status: 'lead', signatureStatus: 'pending', paymentStatus: 'unpaid', totalAmount: 2500, depositAmount: 750, balanceAmount: 1750, participants: 12, requestedWorkshop: 'קרמיקה, נרות', extras: [{ title: 'ברד', price: 200 }], conflicts: [] },
+    { _id: 'm1', _createdDate: new Date().toISOString(), customerName: 'דנה כהן', customerPhone: '972521234567', eventType: 'birthday', status: 'lead', signatureStatus: 'pending', paymentStatus: 'unpaid', totalAmount: 2500, depositAmount: 750, balanceAmount: 1750, participants: 12, requestedWorkshop: 'קרמיקה, נרות', extras: [{ title: 'ברד', price: 200 }], conflicts: [], venueMode: 'outside', eventAddress: 'הרצל 1, תל אביב' },
     { _id: 'm2', _createdDate: new Date().toISOString(), customerName: 'חברת אלפא', customerPhone: '972501112233', eventType: 'event', status: 'signed', signatureStatus: 'signed', paymentStatus: 'deposit_paid', totalAmount: 9000, depositAmount: 3000, balanceAmount: 6000, workshopClosed: true, requiredInstructors: 2, conflicts: [{ key: 'x' }], extras: [] },
     { _id: 'm3', _createdDate: new Date().toISOString(), customerName: 'נועה לוי', customerPhone: '972541112233', eventType: 'birthday', status: 'signed', signatureStatus: 'signed', paymentStatus: 'awaiting_transfer_approval', totalAmount: 2300, depositAmount: 690, balanceAmount: 1610, participants: 10, extras: [], conflicts: [] },
 ];
@@ -1294,7 +1294,7 @@ class QuotesDashboard extends HTMLElement {
             const proof = q.paymentStatus === 'awaiting_transfer_approval';
             return `<tr class="row${proof ? ' alert' : ''}" data-act="row" data-id="${esc(q._id)}">
                 <td>${proof ? '<i class="ping" title="אסמכתא ממתינה לאישור"></i>' : ''}${(q.conflicts || []).length ? '<span class="conflict" title="התנגשות ביומן">🔴 </span>' : ''}<b>${esc(q.customerName || '—')}</b><div class="sub">${esc(phoneDisp(q.customerPhone))}</div></td>
-                <td><span class="badge purple">${esc(L.type[q.eventType] || q.eventType || '—')}</span></td>
+                <td><span class="badge purple">${esc(L.type[q.eventType] || q.eventType || '—')}</span>${(q.venueMode === 'outside' || (!q.venueMode && String(q.eventAddress || '').trim())) ? ' <span class="badge amber">מחוץ לסטודיו</span>' : ''}</td>
                 <td>${badge(L.sig, 'sig', q.signatureStatus)}</td><td>${badge(L.pay, 'pay', q.paymentStatus)}</td>
                 <td>${q.totalAmount != null ? money(q.totalAmount) : '-'}</td><td>${money(q.depositAmount)}</td><td>${money(q.balanceAmount)}</td><td>${esc(L.method[q.selectedPaymentMethod] || '—')}</td>
                 <td>${dmy(q._createdDate)}</td><td>${dmy(q.expiresAt)}</td><td>${dmy(q.eventDate)}${q.eventStartTime ? `<div class="sub">${esc(q.eventStartTime)}</div>` : ''}</td>

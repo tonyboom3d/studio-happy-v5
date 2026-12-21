@@ -3537,7 +3537,12 @@ function __wdInjectGlobalAssets() {
                 ['סוג', d.tag],
                 ['סדנה', d.workshop],
                 ['מתכונת', d.closed ? 'סדנה סגורה' : ''],
+                ['מיקום', d.venuePlace],
                 ['כתובת', d.address],
+                ['דירה / משרד', d.venueApartment],
+                ['קומה', d.venueFloor],
+                ['הערות לכתובת', d.venueNotes],
+                ['איש קשר', [d.venueContactName, d.venueContactPhone].filter(Boolean).join(' · ')],
                 ['חברה', d.company],
                 ['ילדים', String(order.children || 0)],
                 ['מלווים', String(order.adults || 0)],
@@ -4165,6 +4170,7 @@ function __wdInjectGlobalAssets() {
                     <td class="px-6 py-4 whitespace-nowrap" data-label="סוג סדנה">
                         <div class="flex flex-col items-start gap-1">
                             <span class="px-2.5 py-1 rounded-md text-sm font-bold" style="${colorHexToBadgeStyle(typeInfo.colorHex)}">${escapeHtml(w.isQuote ? quoteTypeLabel(w) : typeInfo.title)}</span>
+                            ${w.outsideStudio ? '<span class="bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded text-[10px] font-bold border border-amber-200">מחוץ לסטודיו</span>' : ''}
                             ${alertHtml}
                         </div>
                     </td>
@@ -4238,7 +4244,7 @@ function __wdInjectGlobalAssets() {
             // Update Header
             document.getElementById('spTitle').innerText = w.title;
             const tagEl = document.getElementById('spTag');
-            tagEl.innerText = w.isQuote ? quoteTypeLabel(w) : typeInfo.title;
+            tagEl.innerText = `${w.isQuote ? quoteTypeLabel(w) : typeInfo.title}${w.outsideStudio ? ' · מחוץ לסטודיו' : ''}`;
             tagEl.className = 'px-2.5 py-1 rounded-md text-xs font-semibold';
             tagEl.setAttribute('style', colorHexToBadgeStyle(typeInfo.colorHex));
             document.getElementById('spDate').innerText = w.date;
@@ -4525,6 +4531,7 @@ function __wdInjectGlobalAssets() {
                                     ${buildCustomerOrderLinkHtml(o)}
                                     ${legacyBadge}
                                     ${o.quoteDetails ? `<span class="bg-pink-100 text-pink-700 px-1.5 py-0.5 rounded text-[10px] font-bold border border-pink-200">${escapeHtml(o.quoteDetails.tag)}</span>` : ''}
+                                    ${o.quoteDetails?.outsideStudio ? '<span class="bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded text-[10px] font-bold border border-amber-200">מחוץ לסטודיו</span>' : ''}
                                     ${checkinBadge}
                                     ${isCancelled ? '<span class="bg-red-100 text-red-600 px-2 py-0.5 rounded-md text-[10px] font-bold">בוטל</span>' : ''}
                                 </div>

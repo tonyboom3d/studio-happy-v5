@@ -278,6 +278,29 @@ function renderStaff(cal, ev) {
         ${cal.picker ? renderPicker(cal, ev) : `<div><button type="button" class="sc-btn primary" data-action="cal-picker-open">+ הוספת עובד/ת</button></div>`}`;
 }
 
+function renderQuoteDrawer(cal, ev) {
+    const q = ev.quote;
+    const byId = empById(cal);
+    const names = (ev.assignedIds || []).map((id) => byId[id]?.displayName).filter(Boolean);
+    const rows = [
+        ['מיקום', q.outside ? 'מחוץ לסטודיו' : 'בסטודיו'],
+        ['כתובת', q.address],
+        ['הערות לכתובת', q.notes],
+        ['איש קשר', [q.contactName, q.contactPhone].filter(Boolean).join(' · ')],
+        ['משתתפים', String(ev.people || 0)],
+        ['צוות', names.join(', ') || 'לא שובץ'],
+    ].filter(([, v]) => v).map(([k, v]) => `<div class="sc-row"><div class="sc-row-main"><b>${esc(k)}</b><div class="sc-row-sub">${esc(v)}</div></div></div>`).join('');
+    return `${drawerOpen(cal, ev.name)}
+        <div class="sc-dr-head">
+            ${backBtn(cal)}
+            <h3>${esc(ev.name)}</h3>
+            <button type="button" class="sc-icon-btn" data-action="cal-close-drawer" aria-label="סגירה">✕</button>
+        </div>
+        <div class="sc-dr-when">${esc(fmtDayLong(ev.dateKey))}${ev.start ? ` · <span dir="ltr">${esc(ilParts(ev.start).hm)}${ev.end ? `–${esc(ilParts(ev.end).hm)}` : ''}</span>` : ''}</div>
+        <div class="sc-dr-body">${q.outside ? '<div class="sc-banner note">מחוץ לסטודיו</div>' : ''}${rows}</div>
+    </aside>`;
+}
+
 function renderSessionDrawer(ce, cal) {
     const d = cal.drawer;
     const ev = findEvent(cal, d.dateKey, d.typeId, d.start);
@@ -448,5 +471,8 @@ function renderDayDrawer(cal) {
 export function renderDrawer(ce) {
     const cal = calState(ce);
     if (!cal.drawer) return '';
-    return cal.drawer.kind === 'day' ? renderDayDrawer(cal) : renderSessionDrawer(ce, cal);
+    if (cal.drawer.kind === 'day') return renderDayDrawer(cal);
+    const ev = findEvent(cal, cal.drawer.dateKey, cal.drawer.typeId, cal.drawer.start);
+    if (ev?.quote) return renderQuoteDrawer(cal, ev);
+    return renderSessionDrawer(ce, cal);
 }

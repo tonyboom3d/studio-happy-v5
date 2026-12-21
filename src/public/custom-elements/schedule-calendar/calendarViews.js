@@ -244,7 +244,7 @@ function renderTimeGrid(cal, view) {
     const now = ilParts(new Date());
 
     const allDayCells = keys.map(k => [
-        ...(cal.filters.showUnattached ? events.filter(e => e.allDay && e.dateKey === k) : []).map(ev => {
+        ...events.filter(e => e.allDay && e.dateKey === k && (e.quote || cal.filters.showUnattached)).map(ev => {
             return `<button type="button" class="sc-chip sc-chip-ev" style="${evStyle(cal, ev)}" data-action="cal-open-event" data-date="${k}" data-type="${esc(ev.typeId)}" data-start="">${esc(ev.name)}</button>`;
         }),
         ...manualShiftChips(cal, k, byId),
@@ -300,7 +300,7 @@ function renderMonth(cal) {
     const cells = keys.map(k => {
         const p = parseKey(k);
         const f = dayFlags(cal, k);
-        const dayEvents = events.filter(e => e.dateKey === k && (cal.filters.showUnattached || !e.allDay)).sort((a, b) => (a.startMin ?? -1) - (b.startMin ?? -1));
+        const dayEvents = events.filter(e => e.dateKey === k && (e.quote || cal.filters.showUnattached || !e.allDay)).sort((a, b) => (a.startMin ?? -1) - (b.startMin ?? -1));
         const extraChips = [...manualShiftChips(cal, k, byId), ...vacationChips(cal, k, byId)];
         const evChips = dayEvents.map(ev => {
             const st = eventStaffState(cal, ev);

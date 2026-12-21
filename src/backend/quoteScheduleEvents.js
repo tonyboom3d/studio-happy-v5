@@ -1,0 +1,69 @@
+// Paid private events for the manager schedule board. Read-only markers; staff stay on the quote.
+import wixData from 'wix-data';
+import { toDateKey } from 'backend/availabilityRules.js';
+import { venueModeOf } from 'backend/quoteVenue.js';
+
+const SA = { suppressAuth: true, suppressHooks: true };
+const IL = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+
+function hhmm(t) {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(String(t || '').trim());
+    return m ? `${m[1].padStart(2, '0')}:${m[2]}` : '';
+}
+
+/** Israel wall time → ISO instant, so the calendar can place the event. */
+export function israelLocalIso(dateKey, hm) {
+    const time = hhmm(hm);
+    if (!dateKey || !time) return '';
+    const target = `${dateKey} ${time}`;
+    for (const offset of ['+02:00', '+03:00']) {
+        const d = new Date(`${dateKey}T${time}:00${offset}`);
+        const p = Object.fromEntries(IL.formatToParts(d).map((x) => [x.type, x.value]));
+        if (`${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}` === target) return d.toISOString();
+    }
+    return '';
+}
+
+function mapEvent(q) {
+    const dateKey = toDateKey(q.eventDate);
+    if (!dateKey) return null;
+    const outside = venueModeOf(q) === 'outside';
+    const birthday = q.eventType === 'birthday';
+    const kids = Number(q.participants) || 0;
+    const adults = Number(q.adults) || 0;
+    return {
+        id: `quote:${q._id}`,
+        dateKey,
+        start: israelLocalIso(dateKey, q.eventStartTime),
+        end: israelLocalIso(dateKey, q.eventEndTime),
+        name: `${birthday ? 'יום הולדת' : 'אירוע'} · ${q.customerName || 'לקוח'}`,
+        outside,
+        address: outside ? [q.eventAddress, q.venueApartment && `דירה ${q.venueApartment}`, q.venueFloor && `קומה ${q.venueFloor}`].filter(Boolean).join(', ') : '',
+        notes: outside ? (q.venueNotes || '') : '',
+        contactName: outside ? (q.venueContactName || '') : '',
+        contactPhone: outside ? (q.venueContactPhone || '') : '',
+        adults,
+        children: kids,
+        people: kids + adults,
+        required: Number(q.requiredInstructors) || 0,
+        assignedIds: q.assignedStaffIds || [],
+    };
+}
+
+/** Calendar-blocked quotes in range. Same set the order dashboard shows. */
+export async function listScheduleQuoteEvents(fromKey, toKey) {
+    const res = await wixData.query('Quotes')
+        .ge('eventDate', new Date(`${fromKey}T00:00:00Z`))
+        .le('eventDate', new Date(`${toKey}T23:59:59Z`))
+        .ne('status', 'cancelled')
+        .limit(200)
+        .find(SA)
+        .catch(() => ({ items: [] }));
+    return (res.items || [])
+        .filter((q) => q.calendarEventId)
+        .map(mapEvent)
+        .filter((e) => e && e.dateKey >= fromKey && e.dateKey <= toKey);
+}

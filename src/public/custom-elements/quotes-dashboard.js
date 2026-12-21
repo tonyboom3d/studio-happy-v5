@@ -20,7 +20,7 @@ const L = {
         calendar_released: 'יומן שוחרר', conflict_detected: 'התגלתה התנגשות', conflict_alert_sent: 'נשלחה התראת התנגשות',
         payment_refunded: 'תשלום הוחזר', transfer_rejected: 'העברה נדחתה', quote_prepared: 'הוכנה לשליחה', quote_reprepared: 'הוכנה מחדש',
         quote_updated: 'עדכונים להצעה', staff_assigned: 'שובץ עובד', expired: 'פג תוקף', cancelled: 'בוטל',
-        calendar_block_failed: 'חסימת יומן נכשלה', paid_email_sent: 'נשלח מייל אישור תשלום', paid_whatsapp_sent: 'נשלח וואטסאפ אישור תשלום',
+        calendar_block_failed: 'חסימת יומן נכשלה', paid_email_sent: 'נשלח מייל אישור תשלום', paid_whatsapp_sent: 'נשלח וואטסאפ אישור תשלום', sketch_link_sent: 'נשלח קישור לבחירת סקיצות בוואטסאפ', sketch_link_failed: 'שליחת קישור סקיצות נכשלה',
         staff_notified: 'נשלחה הודעה לצוות', manual_paid: 'סומנה כשולמה ידנית',
     },
     actor: { admin: '👤', customer: '🙋', system: '⚙️' },

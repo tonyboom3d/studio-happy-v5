@@ -4,6 +4,7 @@ import { writeQuoteLog, listQuoteLog } from 'backend/quoteLog.js';
 import { blockQuoteCalendar, findWorkshopOverlaps, quoteWindow } from 'backend/quoteCalendar.js';
 import { notifyManagers, quoteVars, sendQuotePaidEmail, sendQuotePaidManyChat } from 'backend/quoteNotify.js';
 import { syncStaffNotifications } from 'backend/quoteStaffNotify.js';
+import { onQuotePaidSketches } from 'backend/quoteSketches.js';
 
 const SA = { suppressAuth: true, suppressHooks: true };
 const SYSTEM = { type: 'system', name: 'מערכת', userId: '' };
@@ -45,6 +46,7 @@ async function notifyCustomerPaid(quote, row, channels) {
         const wa = await sendQuotePaidManyChat(quote, payment);
         if (wa.sent) await writeQuoteLog(quote._id, 'paid_whatsapp_sent', { stage: row.stage, amount: row.amount }, SYSTEM);
     }
+    await onQuotePaidSketches(quote, { whatsapp: !!channels.whatsapp, afterPaidMessage: !!channels.whatsapp });
 }
 
 /**

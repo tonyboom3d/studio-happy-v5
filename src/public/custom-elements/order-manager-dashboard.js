@@ -2325,6 +2325,7 @@ function __wdInjectGlobalAssets() {
             const prevInstructor = instructorSelect.value;
 
             const typeOptions = Object.values(workshopTypes)
+                .filter(t => !t.filterAs)
                 .map(t => `<option value="${t.id}">${t.title}</option>`)
                 .join('');
             typeSelect.innerHTML = `<option value="">כל הסוגים</option>${typeOptions}`;
@@ -3967,7 +3968,7 @@ function __wdInjectGlobalAssets() {
                 filtered = filtered.filter(w => w.hasAlert || w.hasNotReadyAlert);
             }
             if (type) {
-                filtered = filtered.filter(w => w.type === type);
+                filtered = filtered.filter(w => (workshopTypes[w.type]?.filterAs || w.type) === type);
             }
             if (instructor) {
                 filtered = filtered.filter(w => w.instructors.includes(instructor));
@@ -4566,7 +4567,7 @@ function __wdInjectGlobalAssets() {
                 // 1. Sketches Carousel
                 let sketchesHtml = '';
                 const orderSketchTotals = getOrderSketchTotals(o);
-                if (o.quoteDetails) {
+                if (o.quoteDetails && !o.quoteDetails.attachKind) {
                     sketchesHtml = buildQuoteDetailsHtml(o);
                 } else if (requiresSketch && !isLegacy && !isCandles && !isCeramics && orderSketchTotals.total > 0) {
                     const existingSketches = sortSketchesByRugIndex(o.sketches || []);
@@ -4770,6 +4771,7 @@ function __wdInjectGlobalAssets() {
                 } else {
                     sketchesHtml = `<div class="p-8 pb-4 text-sm text-gray-500 flex items-center gap-2"><i class="ph ph-info text-xl text-gray-400"></i> אין עדיין סקיצות שנבחרו.</div>`;
                 }
+                if (o.quoteDetails?.attachKind) sketchesHtml = buildQuoteDetailsHtml(o) + sketchesHtml;
                 innerContent += sketchesHtml;
                 if (requiresSketch && !isLegacy && !isCandles && !isCeramics && !isCancelled) {
                     innerContent += buildSketchUploadStatusHtml(o);
@@ -5683,6 +5685,16 @@ function __wdInjectGlobalAssets() {
             }
             currentOrderId = orderId;
             const order = mockOrders.find(o => o.id === orderId);
+            if (order && order.isQuoteOrder) {
+                if (order.quoteDetails?.attachKind !== 'tufting') {
+                    alert('בהזמנה מהצעת מחיר ניתן לשלוח קישור סקיצות רק לסדנת טאפטינג.');
+                    return;
+                }
+                if (!confirm(`לשלוח ל-${order.organizerName || 'הלקוח'} (${order.organizerPhone}) קישור לבחירת סקיצות בוואטסאפ?`)) return;
+                addLog(orderId, 'נשלח קישור לבחירת סקיצות בוואטסאפ');
+                dispatchDashboardAction('sendQuoteSketchLink', { orderId });
+                return;
+            }
             document.getElementById('waCustomerName').innerText = order.organizerName || 'ללא שם';
             renderWaTemplatesList();
             openModal('waModal');

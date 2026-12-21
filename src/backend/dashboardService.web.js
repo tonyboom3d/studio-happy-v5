@@ -37,6 +37,15 @@ import { reprintCheckinReceipts as reprintCheckinReceiptsCore } from 'backend/ch
 import { uploadBase64ImageToWixMedia } from 'backend/studioUpsell/mediaUpload.js';
 import { mapCeramicPhotosForDashboard } from 'backend/ceramicPhotos/ceramicPhotoSession.js';
 import { syncCalendarBookingsInRange } from 'backend/calendarBookingImport.js';
+import {
+    quoteAttachKind,
+    loadQuoteWorkshopOrders,
+    sketchLinkFor,
+    sendQuoteSketchLink,
+    isQuoteOrderId,
+    quoteIdFromOrderId,
+} from 'backend/quoteSketches.js';
+import { writeQuoteLog } from 'backend/quoteLog.js';
 
 const SA = { suppressAuth: true };
 const ORDER_DEBUG_USER_ID = 'e5af95ac-27b1-45e9-9de4-bd89adffc953';
@@ -166,6 +175,29 @@ const QUOTE_SIG_LABELS = { pending: 'ממתין לחתימה', signed: 'נחתם
 function ensureQuoteWorkshopTypes(typesMap) {
     typesMap['quote-birthday'] = { id: 'quote-birthday', title: 'יום הולדת', colorHex: '#DB2777', requiresSketch: false, serviceIds: [] };
     typesMap['quote-event'] = { id: 'quote-event', title: 'אירוע פרטי', colorHex: '#7C3AED', requiresSketch: false, serviceIds: [] };
+    // Tufting quotes track sketches like a regular tufting workshop; the type filter folds them back into their base type (filterAs).
+    typesMap['quote-birthday-tufting'] = { ...typesMap['quote-birthday'], id: 'quote-birthday-tufting', requiresSketch: true, filterAs: 'quote-birthday' };
+    typesMap['quote-event-tufting'] = { ...typesMap['quote-event'], id: 'quote-event-tufting', requiresSketch: true, filterAs: 'quote-event' };
+}
+
+/** Shadow WorkshopOrders row + its SketchSelections for each tufting/ceramics quote: { [quoteId]: { order, sketches } }. */
+async function loadQuoteAttachments(quotes) {
+    try {
+        const shadows = await loadQuoteWorkshopOrders(quotes);
+        const orderIds = Object.values(shadows).map((o) => o._id);
+        if (!orderIds.length) return {};
+        const sketchesByOrderId = await loadSketchesForOrders(orderIds);
+        const imagesById = await loadProductWixImagesById(Object.values(sketchesByOrderId).flat().map((sel) => sel.productId));
+        const out = {};
+        for (const [quoteId, order] of Object.entries(shadows)) {
+            const sketches = sortSketchesByRugIndex((sketchesByOrderId[order._id] || []).map((sel) => mapSketch(sel, [], order, imagesById)));
+            out[quoteId] = { order, sketches };
+        }
+        return out;
+    } catch (err) {
+        console.error('[dashboardService] loadQuoteAttachments failed:', err?.message || err);
+        return {};
+    }
 }
 
 function quoteLocalInstant(quote, hhmm) {
@@ -182,18 +214,31 @@ function quotePhoneDisp(phone) {
 }
 
 /** A quote blocks the calendar only after it is paid (or marked paid). Those become their own dashboard row. */
-function mapCalendarQuote(quote, staffNames) {
+function mapCalendarQuote(quote, staffNames, attach = null) {
     const start = quoteLocalInstant(quote, quote.eventStartTime);
     const end = quoteLocalInstant(quote, quote.eventEndTime);
     const id = `quote-${quote._id}`;
     const birthday = quote.eventType === 'birthday';
     const kids = Number(quote.participants) || 0;
     const adults = Number(quote.adults) || 0;
+    const kind = attach?.order ? quoteAttachKind(quote) : null;
+    const tufting = kind === 'tufting';
+    const ceramics = kind === 'ceramics';
+    const sketches = tufting ? attach.sketches : [];
+    const rugCount = kind ? (Number(attach.order.rugCount) || 0) : 0;
+    const sketchesNeeded = tufting ? Math.max(sketches.length, rugCount) : 0;
+    const sketchesSelected = sketches.filter((s) => !!s.img).length;
+    const sketchesReady = sketches.filter((s) => isPreparedSketchStatus(s.status)).length;
+    const hoursToStart = start ? hoursUntil(start) : null;
+    const inAlertWindow = tufting && hoursToStart !== null && hoursToStart >= 0 && hoursToStart <= 6 * 24;
+    const hasAlert = inAlertWindow && sketchesSelected < sketchesNeeded;
+    const hasNotReadyAlert = inAlertWindow && sketchesReady < sketchesNeeded;
+    const baseType = birthday ? 'quote-birthday' : 'quote-event';
     return {
         staffIds: quote.assignedStaffIds || [],
         workshop: {
             id,
-            type: birthday ? 'quote-birthday' : 'quote-event',
+            type: tufting ? `${baseType}-tufting` : baseType,
             title: quote.requestedWorkshop || (birthday ? 'יום הולדת' : 'אירוע פרטי'),
             date: formatDateIL(start || quote.eventDate),
             time: quote.eventStartTime || '',
@@ -207,20 +252,25 @@ function mapCalendarQuote(quote, staffNames) {
             allGroupsCount: 1,
             waitlist: 0,
             instructors: (quote.assignedStaffIds || []).map((i) => staffNames[i]).filter(Boolean),
-            totalSketchesNeeded: 0, sketchesSelected: 0, sketchesReady: 0, checkedInCount: 0,
-            hasAlert: false, hasNotReadyAlert: false, isUrgent: false, unlinkedAddOns: [], isQuote: true,
+            totalSketchesNeeded: sketchesNeeded, sketchesSelected, sketchesReady, checkedInCount: 0,
+            hasAlert, hasNotReadyAlert, isUrgent: (hasAlert || hasNotReadyAlert) && hoursToStart <= 48, unlinkedAddOns: [], isQuote: true,
         },
         order: {
-            id, workshopId: id, isQuoteOrder: true, workshopType: 'quote',
+            id, workshopId: id, isQuoteOrder: true, workshopType: kind || 'quote',
             ...mapOrderSource({ isQuoteOrder: true }),
             organizerName: quote.customerName || '',
             organizerEmail: quote.customerEmail || '',
             organizerPhone: quotePhoneDisp(quote.customerPhone),
-            adults, children: kids, quantity: kids + adults, rugCount: 0,
+            adults, children: kids, quantity: kids + adults, rugCount,
             orderStatus: 'active', customerNotes: quote.customerNotes || '', notes: quote.notes || '',
-            sketches: [], selectedProducts: [], participantGroups: [], logs: [],
+            sketches, selectedProducts: [], participantGroups: [],
+            logs: kind ? mapOrderLog(attach.order.actionLog) : [],
+            ...(tufting ? { sketchUpload: mapSketchUploadWindow(attach.order), orderUrl: sketchLinkFor(id) } : {}),
+            ...(ceramics ? { ceramicPhotos: mapCeramicPhotosForDashboard(attach.order), pickupItems: [] } : {}),
             paidTotal: Number(quote.paidAmount) || 0,
             quoteDetails: {
+                attachKind: kind,
+                sketchLink: tufting ? sketchLinkFor(id) : '',
                 quoteNumber: quote.quoteNumber || '',
                 tag: birthday ? 'יום הולדת' : 'אירוע פרטי',
                 workshop: quote.requestedWorkshop || '',
@@ -1755,9 +1805,9 @@ export const getInitialDashboardData = webMethod(Permissions.SiteMember, async (
     }
     const calendarQuotes = await calendarQuotesInRange(startDate, endDate);
     if (calendarQuotes.length) {
-        const staffNames = await quoteStaffNameMap(calendarQuotes);
+        const [staffNames, quoteAttachments] = await Promise.all([quoteStaffNameMap(calendarQuotes), loadQuoteAttachments(calendarQuotes)]);
         for (const quote of calendarQuotes) {
-            const mapped = mapCalendarQuote(quote, staffNames);
+            const mapped = mapCalendarQuote(quote, staffNames, quoteAttachments[quote._id]);
             workshopRows.push(mapped.workshop);
             dashboardOrders.push(mapped.order);
             sessionAssignedEmployeeMap[mapped.workshop.id] = mapped.staffIds;
@@ -2589,6 +2639,7 @@ export const sendDashboardWhatsApp = webMethod(Permissions.SiteMember, async (or
 
     const targetPhone = normalizePhone(phone);
     if (!targetPhone) throw new Error('Invalid phone number');
+    if (isQuoteOrderId(orderId)) throw new Error('הזמנה מהצעת מחיר — אין אישור הזמנה רגיל. לשליחת קישור סקיצות השתמשו בכפתור "שלח קישור סקיצות".');
 
     const order = await getItemWithRetry('WorkshopOrders', orderId, { callerLabel: 'sendDashboardWhatsApp' });
     if (!order) throw new Error('Order not found');
@@ -2601,6 +2652,30 @@ export const sendDashboardWhatsApp = webMethod(Permissions.SiteMember, async (or
     }
 
     await logOrderAction(orderId, `הודעת WhatsApp (${DASHBOARD_SENDABLE_TEMPLATE_LABEL}) נשלחה ל-${targetPhone}`, options?.user);
+    return { success: true };
+});
+
+/**
+ * Quote row (tufting only): sends the sketch-selection link (phone-OTP entry, same as a regular
+ * tufting order) to the phone that made the quote, using the customer_quote_sketch_link template.
+ */
+export const sendQuoteSketchLinkFromDashboard = webMethod(Permissions.SiteMember, async (orderId, options) => {
+    await assertPermission('sendWhatsApp');
+    if (!isQuoteOrderId(orderId)) throw new Error('BAD_REQUEST: ההזמנה אינה מהצעת מחיר.');
+
+    const quote = await wixData.get('Quotes', quoteIdFromOrderId(orderId), SA).catch(() => null);
+    if (!quote) throw new Error('NOT_FOUND: הצעת המחיר לא נמצאה.');
+    if (quoteAttachKind(quote) !== 'tufting') throw new Error('BAD_REQUEST: קישור סקיצות זמין רק להצעה עם סדנת טאפטינג.');
+
+    const result = await sendQuoteSketchLink(quote);
+    const current = await resolveCurrentDashboardUser();
+    const actor = options?.user || current.name || current.email || 'מערכת';
+    if (!result.sent) {
+        await logOrderAction(orderId, `❌ קישור לבחירת סקיצות לא נשלח (${result.reason || 'unknown'}${result.error ? `: ${result.error}` : ''})`, actor);
+        throw new Error(`שליחת הקישור נכשלה (${result.reason || 'unknown'})`);
+    }
+    await logOrderAction(orderId, `קישור לבחירת סקיצות נשלח בוואטסאפ ל-${quotePhoneDisp(quote.customerPhone)}`, actor);
+    await writeQuoteLog(quote._id, 'sketch_link_sent', { orderId, auto: false }, { type: 'admin', name: actor });
     return { success: true };
 });
 
@@ -3153,9 +3228,9 @@ export const searchDashboardOrders = webMethod(Permissions.SiteMember, async (ra
     const quoteHits = await searchCalendarQuotes(query);
     const visibleHits = canManageOrdersSystem ? quoteHits : quoteHits.filter((q) => (q.assignedStaffIds || []).includes(myEmployeeId));
     if (visibleHits.length) {
-        const staffNames = await quoteStaffNameMap(visibleHits);
+        const [staffNames, quoteAttachments] = await Promise.all([quoteStaffNameMap(visibleHits), loadQuoteAttachments(visibleHits)]);
         for (const quote of visibleHits) {
-            const mapped = mapCalendarQuote(quote, staffNames);
+            const mapped = mapCalendarQuote(quote, staffNames, quoteAttachments[quote._id]);
             payload.workshops.push(mapped.workshop);
             const quoteOrder = canManageOrdersSystem ? mapped.order : hideQuoteCosts(mapped.order);
             if (!canManageOrdersSystem) {

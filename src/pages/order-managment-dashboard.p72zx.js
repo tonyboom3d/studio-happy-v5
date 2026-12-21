@@ -7,6 +7,7 @@ import {
     updateSketchFrameType,
     updateOrderInternalNotes,
     sendDashboardWhatsApp,
+    sendQuoteSketchLinkFromDashboard,
     saveTemplate,
     deleteTemplate,
     getSketchDownloadUrl,
@@ -692,6 +693,30 @@ async function handleDashboardAction(dashboardEl, detail) {
         } else {
 
             await sendDashboardWhatsApp(payload.orderId, payload.phone, { template: payload.template });
+
+        }
+
+        break;
+
+    case 'sendQuoteSketchLink':
+
+        try {
+
+            await sendQuoteSketchLinkFromDashboard(payload.orderId);
+
+        } catch (err) {
+
+            dashboardEl.setAttribute('action-error', JSON.stringify({
+
+                type: 'sendQuoteSketchLink',
+
+                orderId: payload.orderId,
+
+                message: `שליחת הקישור נכשלה: ${String(err?.message || err).replace(/^[A-Z_]+:\s*/, '')}`,
+
+                __ts: Date.now(),
+
+            }));
 
         }
 

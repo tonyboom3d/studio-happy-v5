@@ -137,6 +137,10 @@ export const EMPLOYEE_ACTION_KEYS = {
         label: 'ללקוח — אישור תשלום להצעת מחיר (audience=customer)',
         placeholders: ['customerName', 'quoteNumber', 'amount', 'stage', 'paidAmount', 'totalAmount', 'balanceAmount', 'balanceDueDate', 'isFullyPaid', 'paymentSummary', 'eventDate', 'eventTime', 'workshopName', 'eventMode', 'participants', 'eventAddress', 'quoteLink'],
     },
+    customer_quote_sketch_link: {
+        label: 'ללקוח — קישור לבחירת סקיצות (טאפטינג) אחרי תשלום הצעת מחיר (audience=customer)',
+        placeholders: ['customerName', 'workshopName', 'eventDate', 'eventTime', 'itemCount', 'sketchLink', 'sketchOrderId'],
+    },
     employee_quote_assigned: {
         label: 'שיבוץ עובד לאירוע פרטי (הצעת מחיר) — כולל תפקיד והגעה מוקדמת',
         placeholders: ['displayName', 'customerName', 'quoteNumber', 'eventDate', 'eventTime', 'workshopName', 'eventMode', 'participants', 'eventAddress', 'role', 'arrivalTime', 'arrivalEarly', 'arrivalNote'],

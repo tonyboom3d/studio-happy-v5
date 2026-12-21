@@ -22,9 +22,9 @@ const TUFTING_SERVICE_IDS = {
 };
 
 $w.onReady(function () {
-    const mainIframe = $w('#htmlComponent1');
+    const mainIframe = $w('#tuftingOrderFlow');
     if (!mainIframe) {
-        console.error('[Wix] #htmlComponent1 not found on page!');
+        console.error('[Wix] #tuftingOrderFlow not found on page!');
         return;
     }
     mainIframe.src = BOOKINGFLOW_IFRAME_SRC;

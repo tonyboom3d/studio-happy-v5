@@ -10,7 +10,7 @@
  *
  * Editor setup required:
  *  - Create a page with the route `/user-selections`
- *  - Add an HTML iframe component with id `#htmlComponent1` pointing to the same app
+ *  - Add an HTML iframe component with id `#userSelectionsTufting` pointing to the same app
  */
 import wixLocation from 'wix-location';
 import wixPay from 'wix-pay';
@@ -105,14 +105,14 @@ async function refreshIframeContext(iframe) {
 }
 
 $w.onReady(function () {
-    const iframe = $w('#htmlComponent1');
+    const iframe = $w('#userSelectionsTufting');
     if (iframe) {
         const current = iframe.src || '';
         const hash = current.includes('#') ? current.slice(current.indexOf('#')) : '#/order';
         iframe.src = `https://tonyboom3d.github.io/studio-happy-v5/?v=20261117-sketch-shapes3${hash}`;
     }
     if (!iframe) {
-        console.error('[UserSelections] #htmlComponent1 not found on page!');
+        console.error('[UserSelections] #userSelectionsTufting not found on page!');
         return;
     }
 

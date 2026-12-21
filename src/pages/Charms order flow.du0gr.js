@@ -17,9 +17,9 @@ const BOOKINGFLOW_IFRAME_SRC =
     'https://tonyboom3d.github.io/studio-happy-v5/?v=20261221-charms-jewelry#/charms';
 
 $w.onReady(function () {
-    const mainIframe = $w('#htmlComponent1');
+    const mainIframe = $w('#charmsOrderFlow');
     if (!mainIframe) {
-        console.error('[Wix][charms] #htmlComponent1 not found on page!');
+        console.error('[Wix][charms] #charmsOrderFlow not found on page!');
         return;
     }
     mainIframe.src = BOOKINGFLOW_IFRAME_SRC;

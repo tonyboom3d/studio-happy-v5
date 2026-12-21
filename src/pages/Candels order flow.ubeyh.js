@@ -20,9 +20,9 @@ const BOOKINGFLOW_IFRAME_SRC =
     'https://tonyboom3d.github.io/studio-happy-v5/?v=20261117-sketch-shapes3#/candels';
 
 $w.onReady(function () {
-    const mainIframe = $w('#htmlComponent1');
+    const mainIframe = $w('#candelsOrderFlow');
     if (!mainIframe) {
-        console.error('[Wix][candels] #htmlComponent1 not found on page!');
+        console.error('[Wix][candels] #candelsOrderFlow not found on page!');
         return;
     }
     mainIframe.src = BOOKINGFLOW_IFRAME_SRC;

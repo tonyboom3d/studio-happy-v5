@@ -19,9 +19,9 @@ const BOOKINGFLOW_IFRAME_SRC =
     'https://tonyboom3d.github.io/studio-happy-v5/?v=20261117-sketch-shapes3#/ceramics';
 
 $w.onReady(function () {
-    const mainIframe = $w('#htmlComponent1');
+    const mainIframe = $w('#ceramicOrderFlow');
     if (!mainIframe) {
-        console.error('[Wix][ceramics] #htmlComponent1 not found on page!');
+        console.error('[Wix][ceramics] #ceramicOrderFlow not found on page!');
         return;
     }
     mainIframe.src = BOOKINGFLOW_IFRAME_SRC;

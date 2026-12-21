@@ -31,8 +31,8 @@ const WORKSHOP_BOOKING_URLS = {
     tufting: 'https://www.studiohappy.art/booking-flow-tufting',
     candles: 'https://www.studiohappy.art/booking-flow-candels',
     ceramics: 'https://www.studiohappy.art/booking-flow-ceramic',
-    jewelry: 'https://www.studiohappy.art/workshops/סדנת-תכשיטים',
-    charms: 'https://www.studiohappy.art/workshops/סדנת-תכשיטים-צ׳ארמים',
+    jewelry: 'https://www.studiohappy.art/booking-flow-ceramics-1-1',
+    charms: 'https://www.studiohappy.art/booking-flow-ceramics-1',
 };
 
 const GENERAL_WORKSHOP_VALUES = new Set(['', 'general', 'כללי', 'כללי.', 'all']);

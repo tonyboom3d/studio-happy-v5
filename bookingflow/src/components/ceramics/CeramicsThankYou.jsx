@@ -16,6 +16,9 @@ export default function CeramicsThankYou({
   orderHistory,
   onSwitchOrder,
   isSwitchingOrder,
+  workshopTitle = 'סדנת קרמיקה',
+  itemSingular = 'כלי',
+  itemPlural = 'כלים',
 }) {
   const [contactOpen, setContactOpen] = useState(false);
   const [orderSwitcherOpen, setOrderSwitcherOpen] = useState(false);
@@ -44,7 +47,7 @@ export default function CeramicsThankYou({
   };
 
   const whatsappText = encodeURIComponent(
-    `שלום! ביצעתי הרגע הזמנה לסדנת קרמיקה על שם ${ecomSummary?.buyerName || ''}, מספר ההזמנה שלי הוא ${ecomSummary?.orderNumber || ''}`
+    `שלום! ביצעתי הרגע הזמנה ל${workshopTitle} על שם ${ecomSummary?.buyerName || ''}, מספר ההזמנה שלי הוא ${ecomSummary?.orderNumber || ''}`
   );
   const whatsappUrl = `https://api.whatsapp.com/send?phone=972522272270&text=${whatsappText}`;
 
@@ -53,10 +56,10 @@ export default function CeramicsThankYou({
     const start = new Date(order.workshopStart);
     const end = order.workshopEnd ? new Date(order.workshopEnd) : new Date(start.getTime() + 2 * 60 * 60 * 1000);
     const fmt = (d) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
-    const title = encodeURIComponent(ecomSummary?.workshopName || 'סדנת קרמיקה - סטודיו האפי');
+    const title = encodeURIComponent(ecomSummary?.workshopName || `${workshopTitle} - סטודיו האפי`);
     const location = encodeURIComponent(displayAddress);
     return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${title}&dates=${fmt(start)}/${fmt(end)}&location=${location}`;
-  }, [order, ecomSummary]);
+  }, [order, ecomSummary, workshopTitle]);
 
   const hasCoupon = !!ecomSummary?.coupon;
   const hasDiscount = ecomSummary?.discount > 0;
@@ -81,7 +84,7 @@ export default function CeramicsThankYou({
         <div className="text-right">
           <h1 className="text-[22px] font-bold text-[#581E83] leading-tight">ההזמנה בוצעה בהצלחה!</h1>
           <p className="text-[15px] text-[#464646]/60 leading-tight">
-            סדנת קרמיקה
+            {workshopTitle}
             {ecomSummary?.orderNumber && ` · הזמנה ${ecomSummary.orderNumber}`}
           </p>
           {organizerPhone && (
@@ -153,7 +156,7 @@ export default function CeramicsThankYou({
       {/* Order details card */}
       <div className="bg-white rounded-2xl border border-[#e8e8e8] p-3.5 shadow-sm space-y-2.5">
         <h3 className="text-lg font-bold text-[#581E83] leading-snug">
-          {ecomSummary?.workshopName || 'סדנת קרמיקה'}
+          {ecomSummary?.workshopName || workshopTitle}
         </h3>
         {workshopDate && (
           <div className="flex items-start gap-1.5 text-[15px] text-[#464646]">
@@ -177,7 +180,7 @@ export default function CeramicsThankYou({
           <span>
             {participants} {participants === 1 ? 'משתתף' : 'משתתפים'}
             {' · '}
-            <Sparkles className="w-3.5 h-3.5 inline-block text-[#5E2F88] -translate-y-0.5" /> {itemsCount} {itemsCount === 1 ? 'כלי' : 'כלים'}
+            <Sparkles className="w-3.5 h-3.5 inline-block text-[#5E2F88] -translate-y-0.5" /> {itemsCount} {itemsCount === 1 ? itemSingular : itemPlural}
           </span>
         </div>
 

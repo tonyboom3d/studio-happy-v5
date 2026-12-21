@@ -34,6 +34,7 @@ import {
     applyTuftingDatePricing,
     isTuftingRegistrationClosed,
     tuftingRegistrationCutoffMs,
+    WORKSHOP_SERVICE_IDS,
 } from 'backend/workshopServiceIds.js';
 
 const WORKSHOP_ACCESS_TOKEN_SECRET_NAME = 'WorkshopAccessTokens';
@@ -83,10 +84,28 @@ function isCeramicsServiceId(serviceId) {
     return !!serviceId && CERAMICS_ID_SET.has(serviceId);
 }
 
+const CHARMS_ID_SET = new Set(WORKSHOP_SERVICE_IDS.charms);
+const JEWELRY_ID_SET = new Set(WORKSHOP_SERVICE_IDS.jewelry);
+
+function isCharmsServiceId(serviceId) {
+    return !!serviceId && CHARMS_ID_SET.has(serviceId);
+}
+
+function isJewelryServiceId(serviceId) {
+    return !!serviceId && JEWELRY_ID_SET.has(serviceId);
+}
+
+/** Ceramics / charms / jewelry share the יחיד + הורה וילד ticket model. */
+function isPairTicketServiceId(serviceId) {
+    return isCeramicsServiceId(serviceId) || isCharmsServiceId(serviceId) || isJewelryServiceId(serviceId);
+}
+
 /** Resolve the full sibling-service-id group (used for multi-service availability/pricing) for a given serviceId. */
 function getServiceIdsGroupFor(serviceId) {
     if (isCandlesServiceId(serviceId)) return [...ALL_CANDLES_SERVICE_IDS];
     if (isCeramicsServiceId(serviceId)) return [...CERAMICS_BOOKABLE_SERVICE_IDS];
+    if (isCharmsServiceId(serviceId)) return [...WORKSHOP_SERVICE_IDS.charms];
+    if (isJewelryServiceId(serviceId)) return [...WORKSHOP_SERVICE_IDS.jewelry];
     return Object.values(TUFTING_SERVICE_IDS);
 }
 
@@ -532,7 +551,7 @@ export const getProductsCatalog = webMethod(Permissions.Anyone, async (serviceId
     try {
         // Ceramics has no product catalog step — never fall through to an
         // unfiltered bookingProducts query for it.
-        if (isCeramicsServiceId(serviceId)) return [];
+        if (isPairTicketServiceId(serviceId)) return [];
 
         let query = wixData.query('bookingProducts');
         const isCandles = isCandlesServiceId(serviceId);
@@ -723,6 +742,9 @@ const createAndCheckoutInner = async (orderData) => {
     const serviceId = slotsList[0].serviceId;
     const isCandles = isCandlesServiceId(serviceId);
     const isCeramics = isCeramicsServiceId(serviceId);
+    const isCharms = isCharmsServiceId(serviceId);
+    const isJewelry = isJewelryServiceId(serviceId);
+    const isPairTicket = isCeramics || isCharms || isJewelry;
     if (isCandles) {
         console.log('[candles-checkout] start', JSON.stringify({
             serviceId,
@@ -735,8 +757,8 @@ const createAndCheckoutInner = async (orderData) => {
     }
     // קרמיקה: שני סוגי כרטיסים — "יחיד" (9+, participants) ו"הורה וילד"
     // (3-8, parentChildTickets — כרטיס אחד = זוג הורה+ילד, 2 מושבים).
-    const ceramicsSoloTickets = isCeramics ? Math.max(0, Number(rawParticipants) || 0) : 0;
-    const ceramicsParentChildTickets = isCeramics ? Math.max(0, Number(rawParentChildTickets) || 0) : 0;
+    const ceramicsSoloTickets = isPairTicket ? Math.max(0, Number(rawParticipants) || 0) : 0;
+    const ceramicsParentChildTickets = isPairTicket ? Math.max(0, Number(rawParentChildTickets) || 0) : 0;
     const allPricing = await getServicePricingCached(getServiceIdsGroupFor(serviceId));
     let servicePricing = allPricing[serviceId];
     if (serviceId === CANDLES_HALLOWEEN_SERVICE_ID) {
@@ -765,6 +787,10 @@ const createAndCheckoutInner = async (orderData) => {
         if (!ceramicsDayEnum || !ceramicsDayPricing || typeof ceramicsDayPricing.solo !== 'number') {
             throw new Error(`No ceramics pricing configured for day: ${ceramicsDayEnum || 'unknown'}`);
         }
+    } else if (isCharms || isJewelry) {
+        if (!servicePricing || typeof servicePricing.solo !== 'number') {
+            throw new Error(`No pricing found for service: ${serviceId}. Make sure Wix Bookings variants are configured.`);
+        }
     } else if (!servicePricing || !servicePricing.solo) {
         throw new Error(`No pricing found for service: ${serviceId}. Make sure Wix Bookings variants are configured.`);
     }
@@ -782,29 +808,33 @@ const createAndCheckoutInner = async (orderData) => {
     // טאפטינג: הורה+ילד = זוג אחד (לוגיקה קיימת ללא שינוי).
     let parentChildPairs, extraChildren, soloAdults, rugCount, baseCandles = 0, extraCandles = 0, extraCandlePrice = 0, extraCandleAddOnId = null, extraCandleGroupId = null;
     let basePrice;
-    if (isCeramics) {
-        // קרמיקה: "יחיד" (9+) = כרטיס בסיס אחד, מושב אחד. "הורה וילד" (3-8)
-        // = כרטיס אחד לזוג, 2 מושבים. "כלי קרמיקה נוסף" — עד יחידה אחת
-        // נוספת לכל כרטיס (סולו או זוג), ללא מושב נפרד (surcharge בלבד).
+    if (isPairTicket) {
+        // יחיד (9+) = כרטיס בסיס אחד, מושב אחד. הורה וילד (3-8)
+        // = כרטיס אחד לזוג, 2 מושבים. קרמיקה בלבד: "כלי קרמיקה נוסף".
         soloAdults = ceramicsSoloTickets;
         parentChildPairs = ceramicsParentChildTickets;
         extraChildren = 0;
         const totalCeramicsTickets = soloAdults + parentChildPairs;
         if (totalCeramicsTickets <= 0) {
-            throw new Error('At least one ceramics ticket (יחיד or הורה וילד) is required');
+            throw new Error('At least one ticket (יחיד or הורה וילד) is required');
         }
-        extraCandles = Math.max(0, Math.min(Number(rawExtraItems) || 0, totalCeramicsTickets));
-        rugCount = totalCeramicsTickets + extraCandles; // סה"כ יחידות קרמיקה (בסיס + נוספות)
-        const ceramicsExtraAddOn = getCeramicsExtraItemAddOnForDay(ceramicsDayEnum);
-        extraCandlePrice = ceramicsExtraAddOn.price || 0;
-        extraCandleAddOnId = ceramicsExtraAddOn.addOnId || null;
-        extraCandleGroupId = ceramicsExtraAddOn.groupId || null;
-        const ceramicsParentChildPrice = ceramicsDayPricing.parentChild || ceramicsDayPricing.solo || 0;
-        basePrice = (soloAdults * (ceramicsDayPricing.solo || 0))
+        extraCandles = isCeramics
+            ? Math.max(0, Math.min(Number(rawExtraItems) || 0, totalCeramicsTickets))
+            : 0;
+        rugCount = totalCeramicsTickets + extraCandles;
+        const pairDayPricing = isCeramics
+            ? ceramicsDayPricing
+            : { solo: servicePricing.solo, parentChild: servicePricing.parentChild || servicePricing.solo };
+        if (isCeramics) {
+            const ceramicsExtraAddOn = getCeramicsExtraItemAddOnForDay(ceramicsDayEnum);
+            extraCandlePrice = ceramicsExtraAddOn.price || 0;
+            extraCandleAddOnId = ceramicsExtraAddOn.addOnId || null;
+            extraCandleGroupId = ceramicsExtraAddOn.groupId || null;
+        }
+        const ceramicsParentChildPrice = pairDayPricing.parentChild || pairDayPricing.solo || 0;
+        basePrice = (soloAdults * (pairDayPricing.solo || 0))
             + (parentChildPairs * ceramicsParentChildPrice)
             + (extraCandles * extraCandlePrice);
-        // עדכון numAdults/numChildren לצורך הודעות/CMS — סה"כ מבוגרים (סולו + מבוגר
-        // בכל זוג) וסה"כ ילדים (ילד אחד בכל זוג "הורה וילד").
         numAdults = soloAdults + parentChildPairs;
         numChildren = parentChildPairs;
     } else if (isCandles) {
@@ -871,12 +901,12 @@ const createAndCheckoutInner = async (orderData) => {
     const effectivePrice = rawPhone === '0523813929' ? 1 : basePrice;
 
     // --- הודעת תיאור לבעל האתר ---
-    const unitWordPlural = isCeramics ? 'כלים' : isCandles ? 'נרות' : 'שטיחים';
-    const unitWordSingular = isCeramics ? 'כלי' : isCandles ? 'נר' : 'שטיח';
+    const unitWordPlural = isCeramics ? 'כלים' : (isCharms || isJewelry) ? 'תכשיטים' : isCandles ? 'נרות' : 'שטיחים';
+    const unitWordSingular = isCeramics ? 'כלי' : (isCharms || isJewelry) ? 'תכשיט' : isCandles ? 'נר' : 'שטיח';
     const unitWord = rugCount === 1 ? unitWordSingular : unitWordPlural;
-    const workshopLabel = isCeramics ? 'סדנת קרמיקה' : isCandles ? 'סדנת נרות' : 'סדנת טאפטינג';
-    const participantWord = isCeramics ? (soloAdults === 1 ? 'יחיד' : 'יחידים') : (numAdults === 1 ? 'מבוגר' : 'מבוגרים');
-    const notificationMessage = isCeramics ?
+    const workshopLabel = isCeramics ? 'סדנת קרמיקה' : isCharms ? 'סדנת צ׳ארמס' : isJewelry ? 'סדנת תכשיטים' : isCandles ? 'סדנת נרות' : 'סדנת טאפטינג';
+    const participantWord = isPairTicket ? (soloAdults === 1 ? 'יחיד' : 'יחידים') : (numAdults === 1 ? 'מבוגר' : 'מבוגרים');
+    const notificationMessage = isPairTicket ?
         `${workshopLabel}: ${soloAdults} ${participantWord}${parentChildPairs > 0 ? `, ${parentChildPairs} הורה וילד` : ''}, ${rugCount} ${unitWordPlural}` :
         `${workshopLabel}: ${numAdults} ${participantWord}${numChildren > 0 ? `, ${numChildren} ילדים` : ''}, ${rugCount} ${unitWordPlural}`;
 
@@ -888,8 +918,8 @@ const createAndCheckoutInner = async (orderData) => {
     }
 
     // מושבי Wix בפועל — לפי אנשים, לא לפי נרות/כלים (הורה+ילד = 2 מושבים, פריט אחד).
-    const seatsUsed = (isCandles || isCeramics) ? (numAdults + numChildren) : numAdults;
-    if ((isCandles || isCeramics) && typeof slot.openSpots === 'number' && seatsUsed > slot.openSpots) {
+    const seatsUsed = (isCandles || isPairTicket) ? (numAdults + numChildren) : numAdults;
+    if ((isCandles || isPairTicket) && typeof slot.openSpots === 'number' && seatsUsed > slot.openSpots) {
         throw new Error('CAPACITY_EXCEEDED');
     }
 
@@ -927,7 +957,7 @@ const createAndCheckoutInner = async (orderData) => {
             });
         }
         participantField = { participantsChoices: { serviceChoices } };
-    } else if (!isCandles && servicePricing.soloOptionId && numChildren > 0) {
+    } else if (!isCandles && !isPairTicket && servicePricing.soloOptionId && numChildren > 0) {
         // טאפטינג — לוגיקה קיימת ללא שינוי: זוג הורה+ילד = מושב אחד.
         const serviceChoices = [];
         if (soloAdults > 0) {
@@ -945,7 +975,7 @@ const createAndCheckoutInner = async (orderData) => {
         participantField = { participantsChoices: { serviceChoices } };
     } else {
         // rugCount = number of candles/ceramics units (base + extra); seatsUsed = actual Wix seats.
-        participantField = { totalParticipants: (isCandles || isCeramics) ? seatsUsed : rugCount };
+        participantField = { totalParticipants: (isCandles || isPairTicket) ? seatsUsed : rugCount };
     }
 
     const bookingPayload = {
@@ -1131,7 +1161,7 @@ const createAndCheckoutInner = async (orderData) => {
         showPriceToParticipants: false,
         notifyOnSelection: false,
         selectionMode: null,
-        workshopType: isCeramics ? 'ceramics' : isCandles ? 'candles' : 'tufting',
+        workshopType: isCeramics ? 'ceramics' : isCharms ? 'charms' : isJewelry ? 'jewelry' : isCandles ? 'candles' : 'tufting',
         // Always written (even as []) so "no cups selected" is explicit in the
         // CMS row rather than looking identical to "cups field never written".
         selectedProducts: selectedCupsForOrder,
@@ -1143,7 +1173,7 @@ const createAndCheckoutInner = async (orderData) => {
     const WIX_BOOKINGS_APP_ID = '13d21c63-b5ec-5912-8397-c3a5ddb27a97';
     const pricePerItem = (effectivePrice / bookingIds.length).toFixed(2);
 
-    const participantDescription = isCeramics ?
+    const participantDescription = isPairTicket ?
         [
             soloAdults > 0 ? `${soloAdults} ${soloAdults === 1 ? 'יחיד' : 'יחידים'}` : null,
             parentChildPairs > 0 ? `${parentChildPairs} הורה וילד` : null,
@@ -3785,6 +3815,8 @@ export const getOrderContext = webMethod(Permissions.Anyone, async (orderId) => 
 
     const isCandles = isCandlesServiceId(order.serviceId);
     const isCeramics = isCeramicsServiceId(order.serviceId);
+    const isCharms = isCharmsServiceId(order.serviceId);
+    const isJewelry = isJewelryServiceId(order.serviceId);
 
     const [participants, selections, products, session90Used, selectedProducts] = await Promise.all([
         wixData.query('WorkshopParticipants')
@@ -3803,6 +3835,8 @@ export const getOrderContext = webMethod(Permissions.Anyone, async (orderId) => 
         order: enrichOrderEditingFields(order),
         isCandles,
         isCeramics,
+        isCharms,
+        isJewelry,
         selectedProducts,
         participants: participants.items,
         selections: selections.items.map(normalizeUpgradeSelection),

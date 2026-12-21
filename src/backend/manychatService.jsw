@@ -514,13 +514,17 @@ function formatDateNumericIL(dateInput) {
 function workshopTypeLabel(workshopType) {
     if (workshopType === 'candles') return 'סדנת נרות';
     if (workshopType === 'ceramics') return 'סדנת קרמיקה';
+    if (workshopType === 'charms') return 'סדנת צ׳ארמס';
+    if (workshopType === 'jewelry') return 'סדנת תכשיטים';
     return 'טאפטינג';
 }
 
 function buildParticipantsLine(order, workshopType) {
     const adults = order?.adults || 0;
     const children = order?.children || 0;
-    if (workshopType === 'ceramics') return String(adults + children);
+    if (workshopType === 'ceramics' || workshopType === 'charms' || workshopType === 'jewelry') {
+        return String(adults + children);
+    }
     return `${adults} מבוגרים${children > 0 ? ` + ${children} ילדים` : ''}`;
 }
 
@@ -534,6 +538,7 @@ function buildItemsLine(order, workshopType) {
     const count = order?.rugCount || 0;
     if (workshopType === 'candles') return `נרות: ${count}`;
     if (workshopType === 'ceramics') return `כלי קרמיקה: ${count}`;
+    if (workshopType === 'charms' || workshopType === 'jewelry') return `תכשיטים: ${count}`;
     return `שטיחים: ${count}`;
 }
 

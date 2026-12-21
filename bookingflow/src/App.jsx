@@ -5,6 +5,7 @@ import { HashRouter as Router, Route, Routes, useLocation } from 'react-router-d
 import WorkshopBooking from './pages/WorkshopBooking';
 import CandelsBooking from './pages/candels/CandelsBooking';
 import CeramicsBooking from './pages/ceramics/CeramicsBooking';
+import TicketWorkshopBooking from './pages/ticketWorkshop/TicketWorkshopBooking';
 import BookingSummary from './pages/BookingSummary';
 import OrderPage from './pages/OrderPage';
 import { useEffect } from 'react';
@@ -30,6 +31,8 @@ function AppContent() {
         <Route path="/select/:token" element={<OrderPage />} />
         <Route path="/candels" element={<CandelsBooking />} />
         <Route path="/ceramics" element={<CeramicsBooking />} />
+        <Route path="/charms" element={<TicketWorkshopBooking workshopKey="charms" />} />
+        <Route path="/jewelry" element={<TicketWorkshopBooking workshopKey="jewelry" />} />
         <Route path="*" element={<WorkshopBooking />} />
       </Routes>
       {!isSummaryPage && <Toaster />}

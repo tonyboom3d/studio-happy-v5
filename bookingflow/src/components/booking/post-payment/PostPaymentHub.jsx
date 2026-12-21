@@ -52,6 +52,8 @@ export default function PostPaymentHub({
   // (no sketch/group features).
   const [isCandles, setIsCandles] = useState(!!orderContext?.isCandles);
   const [isCeramics, setIsCeramics] = useState(!!orderContext?.isCeramics);
+  const [isCharms, setIsCharms] = useState(!!orderContext?.isCharms);
+  const [isJewelry, setIsJewelry] = useState(!!orderContext?.isJewelry);
   const [selectedProducts, setSelectedProducts] = useState(orderContext?.selectedProducts || []);
 
   // Share links are derived directly from each group's stable plaintext token so
@@ -111,6 +113,8 @@ export default function PostPaymentHub({
     if (orderContext?.session90) setSession90(orderContext.session90);
     if (orderContext?.isCandles !== undefined) setIsCandles(!!orderContext.isCandles);
     if (orderContext?.isCeramics !== undefined) setIsCeramics(!!orderContext.isCeramics);
+    if (orderContext?.isCharms !== undefined) setIsCharms(!!orderContext.isCharms);
+    if (orderContext?.isJewelry !== undefined) setIsJewelry(!!orderContext.isJewelry);
     if (orderContext?.selectedProducts) setSelectedProducts(orderContext.selectedProducts);
   }, [orderContext, applyCatalog, mergeSketchLocks]);
 
@@ -847,8 +851,11 @@ export default function PostPaymentHub({
     );
   }
 
-  // Organizer view — ceramics orders get a summary-only Thank You view (no catalog/sketch/group features)
-  if (role === 'organizer' && isCeramics) {
+  // Organizer view — ceramics / charms / jewelry get a summary-only Thank You view
+  if (role === 'organizer' && (isCeramics || isCharms || isJewelry)) {
+    const summaryTitle = isCharms ? 'סדנת צ׳ארמס' : isJewelry ? 'סדנת תכשיטים' : 'סדנת קרמיקה';
+    const itemSingular = (isCharms || isJewelry) ? 'תכשיט' : 'כלי';
+    const itemPlural = (isCharms || isJewelry) ? 'תכשיטים' : 'כלים';
     return (
       <div className="max-w-2xl mx-auto p-4 md:p-6">
         {paymentOverlay}
@@ -858,6 +865,9 @@ export default function PostPaymentHub({
           orderHistory={orderHistory}
           onSwitchOrder={handleSwitchOrder}
           isSwitchingOrder={switchingOrder}
+          workshopTitle={summaryTitle}
+          itemSingular={itemSingular}
+          itemPlural={itemPlural}
         />
       </div>
     );

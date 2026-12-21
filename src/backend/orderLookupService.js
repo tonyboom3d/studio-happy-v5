@@ -361,7 +361,11 @@ export async function findOrdersByPhone(phone) {
             findCmsOrders(phone),
             findBookingOnlyOrders(phone),
         ]);
-        return [...cmsOrders, ...bookingOnlyOrders];
+        const cmsBookingIds = new Set(cmsOrders.flatMap((o) => o.bookingIds || []));
+        const uniqueBookingOnly = bookingOnlyOrders.filter(
+            (o) => !(o.bookingIds || []).some((id) => cmsBookingIds.has(id)),
+        );
+        return [...cmsOrders, ...uniqueBookingOnly];
     } catch (err) {
         console.error('[orderLookupService] findOrdersByPhone failed:', err?.message || err);
         return [];

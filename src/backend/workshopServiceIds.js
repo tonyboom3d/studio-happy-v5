@@ -4,8 +4,9 @@
  * (order identification). Single source of truth to avoid drift between
  * the two.
  *
- * tufting / candles / ceramics also get a WorkshopOrders CMS record.
- * charms / jewelry are booked directly via Wix Bookings only — no CMS record.
+ * tufting / candles / ceramics / charms / jewelry get a WorkshopOrders CMS record
+ * when booked through the custom order flow. Historical charms / jewelry bookings
+ * without a CMS row still resolve through the booking-only lookup path.
  */
 
 export const WORKSHOP_SERVICE_IDS = {

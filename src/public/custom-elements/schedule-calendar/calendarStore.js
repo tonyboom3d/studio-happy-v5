@@ -13,7 +13,7 @@ export function calState(ce) {
             view: 'week',
             anchor: today,
             miniMonth: today.slice(0, 7),
-            filters: { workshopIds: [], employeeIds: [], staff: '', people: '', showUnattached: false, showVacations: false },
+            filters: { workshopIds: [], employeeIds: [], staff: '', people: '', showUnattached: false, showVacations: false, kind: '' },
             openGroups: {},
             msOpen: null,
             cache: { days: {}, subsByDate: {}, loaded: {}, employees: [], workshopTypes: [], vacations: [], privateEvents: [], settings: EMPTY_SETTINGS(), permissions: {}, ready: false },
@@ -129,12 +129,13 @@ function slotAssignedIds(t, slot) {
 
 /** Flat list of workshop sessions for the given dates, honoring filters. */
 export function buildEvents(cal, keys, { applyFilters = true } = {}) {
-    const { workshopIds, employeeIds, staff, people } = cal.filters;
+    const { workshopIds, employeeIds, staff, people, kind } = cal.filters;
     const out = [];
     for (const k of keys) {
         const day = cal.cache.days[k];
         if (!day) continue;
-        for (const t of (day.types || [])) {
+        const showSessions = !applyFilters || !kind || kind === 'workshop';
+        for (const t of (showSessions ? day.types || [] : [])) {
             if (applyFilters && workshopIds.length && !workshopIds.includes(t.typeId)) continue;
             const slots = t.slots?.length ? t.slots : [{ start: null, end: null, required: t.required, adults: t.adults, children: t.children, capacity: null }];
             for (const slot of slots) {
@@ -169,6 +170,7 @@ export function buildEvents(cal, keys, { applyFilters = true } = {}) {
         }
         for (const q of (cal.cache.privateEvents || [])) {
             if (q.dateKey !== k) continue;
+            if (applyFilters && kind && q.kind !== kind) continue;
             const assignedIds = q.assignedIds || [];
             if (applyFilters && employeeIds.length && !assignedIds.some((id) => employeeIds.includes(id))) continue;
             if (applyFilters && staff === 'noStaff' && assignedIds.length) continue;

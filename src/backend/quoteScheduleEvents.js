@@ -40,6 +40,7 @@ function mapEvent(q) {
         start: israelLocalIso(dateKey, q.eventStartTime),
         end: israelLocalIso(dateKey, q.eventEndTime),
         name: `${birthday ? 'יום הולדת' : 'אירוע'} · ${q.customerName || 'לקוח'}`,
+        kind: birthday ? 'birthday' : 'event',
         outside,
         address: outside ? [q.eventAddress, q.venueApartment && `דירה ${q.venueApartment}`, q.venueFloor && `קומה ${q.venueFloor}`].filter(Boolean).join(', ') : '',
         notes: outside ? (q.venueNotes || '') : '',

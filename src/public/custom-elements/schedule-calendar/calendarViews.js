@@ -6,6 +6,10 @@ import {
 import { calState, buildEvents, empById, eventCapacity, coverageIssue, pendingCount, isRangeLoaded, vacationsOnDate } from './calendarStore.js';
 import { colorForType, colorForEvent, eventStripeStyle } from './calendarColors.js';
 
+const shortName = (name) => String(name || '').replace(/(^|[\s,+·(])סדנת\s+/g, '$1').trim();
+const quoteWorkshop = (ev) => shortName(ev.quote?.workshop);
+const chipName = (ev) => [shortName(ev.name), quoteWorkshop(ev)].filter(Boolean).join(' · ');
+
 function evStyle(cal, ev) {
     return eventStripeStyle(colorForEvent(ev, cal.cache.workshopTypes), !(ev.people > 0));
 }
@@ -89,6 +93,7 @@ function renderToolbar(ce, cal) {
         <h2 class="sc-title">${esc(rangeTitle(cal.view, cal.anchor))}</h2>
         <span class="sc-save-pill ${pending ? 'busy' : ''}">${pending ? '<span class="sc-mini-spin"></span>שומר…' : (c.ready ? '✓ כל השינויים נשמרו' : '')}</span>
         <span class="sc-spacer"></span>
+        ${renderStateSelect(cal, 'kind', 'סינון לפי סוג', [['', 'סוג: הכל'], ['workshop', 'סדנאות'], ['event', 'אירועים'], ['birthday', 'ימי הולדת']])}
         ${renderMultiSelect(cal, 'workshopIds', 'סדנאות', wsOpts)}
         ${renderMultiSelect(cal, 'employeeIds', 'עובדים', empOpts)}
         ${renderStateSelect(cal, 'people', 'סינון לפי הרשמה', [['', 'הרשמה: הכל'], ['withParticipants', 'עם נרשמים'], ['noParticipants', 'ללא נרשמים']])}
@@ -198,8 +203,9 @@ function renderEventBlock(cal, ev, startHour, byId) {
     const time = `${ilParts(ev.start).hm}${ev.end ? `–${ilParts(ev.end).hm}` : ''}`;
     return `<button type="button" class="sc-ev ${sel ? 'sel' : ''}" data-action="cal-open-event" data-date="${ev.dateKey}" data-type="${esc(ev.typeId)}" data-start="${esc(ev.start || '')}"
         style="top:${top}px;height:${height}px;inset-inline-start:calc(${(ev.col || 0) * 100 / cols}% + 2px);width:calc(${100 / cols}% - 4px);${evStyle(cal, ev)}"
-        title="${esc(`${ev.name} · ${time}`)}">
-        <span class="sc-ev-title">${noteBadge(cal, ev.dateKey)}${warnTip ? `<span class="sc-ev-warn" title="${esc(warnTip)}">!</span>` : ''}<span style="overflow:hidden;text-overflow:ellipsis">${esc(ev.name)}</span></span>
+        title="${esc(`${chipName(ev)} · ${time}`)}">
+        <span class="sc-ev-title">${noteBadge(cal, ev.dateKey)}${warnTip ? `<span class="sc-ev-warn" title="${esc(warnTip)}">!</span>` : ''}<span style="overflow:hidden;text-overflow:ellipsis">${esc(shortName(ev.name))}</span></span>
+        ${quoteWorkshop(ev) ? `<span class="sc-ev-line"><b>${esc(quoteWorkshop(ev))}</b></span>` : ''}
         <span class="sc-ev-line">${cap.total != null ? `${cap.booked}/${cap.total} משתתפים` : `${cap.booked} משתתפים`}</span>
         <span class="sc-ev-line">${names.length ? `עם ${esc(names.join(', '))}` : '<b>ללא צוות</b>'}${ev.required ? ` · ${st.assigned}/${ev.required}` : ''}</span>
         <span class="sc-ev-line" style="opacity:.75">${esc(time)}</span>
@@ -245,7 +251,7 @@ function renderTimeGrid(cal, view) {
 
     const allDayCells = keys.map(k => [
         ...events.filter(e => e.allDay && e.dateKey === k && (e.quote || cal.filters.showUnattached)).map(ev => {
-            return `<button type="button" class="sc-chip sc-chip-ev" style="${evStyle(cal, ev)}" data-action="cal-open-event" data-date="${k}" data-type="${esc(ev.typeId)}" data-start="">${esc(ev.name)}</button>`;
+            return `<button type="button" class="sc-chip sc-chip-ev" style="${evStyle(cal, ev)}" data-action="cal-open-event" data-date="${k}" data-type="${esc(ev.typeId)}" data-start="">${esc(chipName(ev))}</button>`;
         }),
         ...manualShiftChips(cal, k, byId),
         ...vacationChips(cal, k, byId),
@@ -304,8 +310,8 @@ function renderMonth(cal) {
         const extraChips = [...manualShiftChips(cal, k, byId), ...vacationChips(cal, k, byId)];
         const evChips = dayEvents.map(ev => {
             const st = eventStaffState(cal, ev);
-            return `<button type="button" class="sc-mchip" style="${evStyle(cal, ev)}" data-action="cal-open-event" data-date="${k}" data-type="${esc(ev.typeId)}" data-start="${esc(ev.start || '')}" title="${esc(ev.name)}">
-                ${noteBadge(cal, k)}${st.missing || st.hoursIssue ? '<span class="sc-ev-warn">!</span>' : ''}${ev.start ? `<span class="t">${ilParts(ev.start).hm}</span>` : ''}<span class="n">${esc(ev.name)}</span>
+            return `<button type="button" class="sc-mchip" style="${evStyle(cal, ev)}" data-action="cal-open-event" data-date="${k}" data-type="${esc(ev.typeId)}" data-start="${esc(ev.start || '')}" title="${esc(chipName(ev))}">
+                ${noteBadge(cal, k)}${st.missing || st.hoursIssue ? '<span class="sc-ev-warn">!</span>' : ''}${ev.start ? `<span class="t">${ilParts(ev.start).hm}</span>` : ''}<span class="n">${esc(chipName(ev))}</span>
             </button>`;
         });
         const allChips = [...evChips, ...extraChips];

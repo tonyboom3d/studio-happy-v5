@@ -4,6 +4,8 @@ import { calState, findEvent, empById, subFor, onVacation, vacationsOnDate, even
 import { colorForType } from './calendarColors.js';
 import { esc, initials, dayFlags, eventStaffState } from './calendarViews.js';
 import { renderAddCustomerPanel } from './calendarAddCustomer.js';
+import { renderQuoteDuties } from './calendarDuties.js';
+import { dutiesEmoji, staffEmoji } from '../quote-duties/staffDuties.js';
 
 const WORK_TYPE_LABELS = { WORKSHOP: 'סדנה', OPENING: 'פתיחה', CLOSING: 'קיפול' };
 const STATUS_LABELS = { SUBMITTED: 'הגיש/ה זמינות', STANDBY: 'ברשימת המתנה', SCHEDULED: 'משובץ/ת' };
@@ -287,7 +289,7 @@ function renderQuoteStaff(cal, ev) {
         const confirming = cal.removeConfirm === id;
         return `<div class="sc-row" style="flex-wrap:wrap">
             ${avatar(emp)}
-            <div class="sc-row-main"><b>${esc(emp.displayName)}</b></div>
+            <div class="sc-row-main"><b>${esc(emp.displayName)}</b> ${esc(staffEmoji(ev.duties, id))}</div>
             <div class="sc-row-actions">
                 <button type="button" class="sc-btn danger sm" data-action="cal-remove-ask" data-emp="${esc(id)}">הסרה</button>
             </div>
@@ -329,7 +331,7 @@ function renderQuoteDrawer(cal, ev) {
     return `${drawerOpen(cal, ev.name)}
         <div class="sc-dr-head">
             ${backBtn(cal)}
-            <h3>${esc(ev.name)}</h3>
+            <h3>${esc(dutiesEmoji(ev.duties))} ${esc(ev.name)}</h3>
             <button type="button" class="sc-icon-btn" data-action="cal-close-drawer" aria-label="סגירה">✕</button>
         </div>
         <div class="sc-dr-when">${esc(fmtDayLong(ev.dateKey))}${ev.start ? ` · <span dir="ltr">${esc(ilParts(ev.start).hm)}${ev.end ? `–${esc(ilParts(ev.end).hm)}` : ''}</span>` : ''}</div>
@@ -341,6 +343,7 @@ function renderQuoteDrawer(cal, ev) {
             ${q.outside ? '<div class="sc-banner note">מחוץ לסטודיו</div>' : ''}
             ${rows}
             ${renderQuoteStaff(cal, ev)}
+            ${renderQuoteDuties(cal, ev)}
             ${renderQuoteNotes(cal, ev)}
         </div>
         <div class="sc-dr-foot">
@@ -456,7 +459,7 @@ function renderDayDrawer(cal) {
         return `<button type="button" class="sc-ev-list-item" data-action="cal-open-event" data-date="${dateKey}" data-type="${esc(ev.typeId)}" data-start="${esc(ev.start || '')}">
             <span class="sc-swatch" style="background:${col.border};width:12px;height:12px"></span>
             <span class="time">${esc(timeText(ev))}</span>
-            <span style="flex:1">${esc(ev.name)}</span>
+            <span style="flex:1">${esc(dutiesEmoji(ev.duties))} ${esc(ev.name)}</span>
             <span class="sc-badge ${st.missing ? 'warn' : 'ok'}">צוות ${st.assigned}${ev.required ? `/${ev.required}` : ''}</span>
         </button>`;
     }).join('');

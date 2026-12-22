@@ -312,6 +312,15 @@ function runOp(ce, kind, dateKey, payload, actionType, okMessage) {
     ce._dispatch(actionType, { ...payload, dateKey, opId: op.id, notify: cal.notify });
 }
 
+/** Sets who handles one add-on of the open private event. */
+function setDuty(ce, cal, addonId, update) {
+    const ev = currentEvent(cal);
+    const duty = ev?.duties?.find((d) => d.id === addonId);
+    if (!duty) return;
+    runOp(ce, 'quoteDuty', ev.dateKey, { eventId: ev.id, addonId, staffIds: update(duty.staffIds) },
+        'calendarQuoteDuty', 'השיבוץ עודכן');
+}
+
 /** action-result for calendar* types. Returns true when handled. */
 export function handleCalendarResult(ce, result) {
     if (!result?.type?.startsWith('calendar')) return false;
@@ -647,6 +656,9 @@ export function handleCalendarClick(ce, action, target) {
                 'calendarQuoteRemove', `${empName(cal, ds.emp)} הוסר/ה מ${ev.name}`);
             return true;
         }
+        case 'cal-duty-remove':
+            setDuty(ce, cal, ds.addon, (ids) => ids.filter((id) => id !== ds.emp));
+            return true;
         case 'cal-remove-ask':
             cal.removeConfirm = ds.emp;
             cal.picker = null;
@@ -972,6 +984,7 @@ export function handleCalendarClick(ce, action, target) {
         case 'cal-filter-state':
         case 'cal-notify':
         case 'cal-hol-mode':
+        case 'cal-duty-add':
             return true; // handled on change
         default:
             return false;
@@ -1005,6 +1018,10 @@ export function handleCalendarChange(ce, input) {
     }
     if (action === 'cal-notify') {
         cal.notify = !!input.checked;
+        return true;
+    }
+    if (action === 'cal-duty-add') {
+        if (input.value) setDuty(ce, cal, input.dataset.addon, (ids) => [...ids, input.value]);
         return true;
     }
     if (action === 'cal-hol-mode') {

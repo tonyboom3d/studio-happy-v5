@@ -5,10 +5,12 @@ import {
 } from './calendarLayout.js';
 import { calState, buildEvents, empById, eventCapacity, coverageIssue, pendingCount, isRangeLoaded, vacationsOnDate } from './calendarStore.js';
 import { colorForType, colorForEvent, eventStripeStyle } from './calendarColors.js';
+import { dutiesEmoji, staffEmoji } from '../quote-duties/staffDuties.js';
 
 const shortName = (name) => String(name || '').replace(/(^|[\s,+·(])סדנת\s+/g, '$1').trim();
 const quoteWorkshop = (ev) => shortName(ev.quote?.workshop);
-const chipName = (ev) => [shortName(ev.name), quoteWorkshop(ev)].filter(Boolean).join(' · ');
+const eventTitle = (ev) => [dutiesEmoji(ev.duties), shortName(ev.name)].filter(Boolean).join(' ');
+const chipName = (ev) => [eventTitle(ev), quoteWorkshop(ev)].filter(Boolean).join(' · ');
 
 function evStyle(cal, ev) {
     return eventStripeStyle(colorForEvent(ev, cal.cache.workshopTypes), !(ev.people > 0));
@@ -43,7 +45,8 @@ export function dayFlags(cal, dateKey) {
 }
 
 function staffNames(ev, byId) {
-    return ev.assignedIds.map(id => byId[id]?.displayName || '').filter(Boolean);
+    return ev.assignedIds.filter(id => byId[id]?.displayName)
+        .map(id => [byId[id].displayName, staffEmoji(ev.duties, id)].filter(Boolean).join(' '));
 }
 
 export function eventStaffState(cal, ev) {
@@ -204,7 +207,7 @@ function renderEventBlock(cal, ev, startHour, byId) {
     return `<button type="button" class="sc-ev ${sel ? 'sel' : ''}" data-action="cal-open-event" data-date="${ev.dateKey}" data-type="${esc(ev.typeId)}" data-start="${esc(ev.start || '')}"
         style="top:${top}px;height:${height}px;inset-inline-start:calc(${(ev.col || 0) * 100 / cols}% + 2px);width:calc(${100 / cols}% - 4px);${evStyle(cal, ev)}"
         title="${esc(`${chipName(ev)} · ${time}`)}">
-        <span class="sc-ev-title">${noteBadge(cal, ev.dateKey)}${warnTip ? `<span class="sc-ev-warn" title="${esc(warnTip)}">!</span>` : ''}<span style="overflow:hidden;text-overflow:ellipsis">${esc(shortName(ev.name))}</span></span>
+        <span class="sc-ev-title">${noteBadge(cal, ev.dateKey)}${warnTip ? `<span class="sc-ev-warn" title="${esc(warnTip)}">!</span>` : ''}<span style="overflow:hidden;text-overflow:ellipsis">${esc(eventTitle(ev))}</span></span>
         ${quoteWorkshop(ev) ? `<span class="sc-ev-line"><b>${esc(quoteWorkshop(ev))}</b></span>` : ''}
         <span class="sc-ev-line">${cap.total != null ? `${cap.booked}/${cap.total} משתתפים` : `${cap.booked} משתתפים`}</span>
         <span class="sc-ev-line">${names.length ? `עם ${esc(names.join(', '))}` : '<b>ללא צוות</b>'}${ev.required ? ` · ${st.assigned}/${ev.required}` : ''}</span>

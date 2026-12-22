@@ -11,7 +11,7 @@ const LIST_FIELDS = [
     'companyName', 'participants', 'adults', 'eventDate', 'eventStartTime', 'eventEndTime', 'workshopClosed',
     'requiredInstructors', 'extras', 'totalAmount', 'depositAmount', 'balanceAmount', 'expiresAt',
     'balanceDueDate', 'selectedPaymentMethod', 'selectedPaymentPlan', 'signatureStatus', 'paymentStatus',
-    'status', 'conflicts', 'assignedStaffIds', 'notes', 'paidAmount', 'requestedWorkshop',
+    'status', 'conflicts', 'assignedStaffIds', 'staffDuties', 'notes', 'paidAmount', 'requestedWorkshop',
     'venueMode', 'eventAddress',
 ];
 

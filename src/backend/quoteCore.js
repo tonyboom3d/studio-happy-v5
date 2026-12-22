@@ -17,14 +17,16 @@ export async function getQuoteSettings() {
     return res.items[0] || null;
 }
 
-/** Event extras = addons_events CMS (name, price as text, arrivalOffsetMinutes). */
+/** Event extras = addons_events CMS (name, price as text, arrivalOffsetMinutes, emoji, trained staff). */
 export async function loadAddonsCatalog() {
-    const res = await wixData.query('addons_events').limit(100).find(SA);
+    const res = await wixData.query('addons_events').include('Dashboard_Roles_connectedTrainings').limit(100).find(SA);
     return res.items.map((a) => ({
         id: a._id,
         title: (typeof a.name === 'string' ? a.name : a.name?.he || a.title || ''),
         price: Number(String(a.price || '').replace(/[^\d.]/g, '')) || 0,
         arrivalOffsetMinutes: Number(a.arrivalOffsetMinutes) || 0,
+        emoji: String(a.emoji || '').trim(),
+        trainedIds: (a.Dashboard_Roles_connectedTrainings || []).map((r) => r?._id || r),
     }));
 }
 
@@ -38,4 +40,11 @@ export function matchExtrasFromText(text, catalog) {
 }
 
 export const LOCKED_STATUSES = ['signed', 'expired', 'cancelled'];
-export const SIGNED_EDITABLE_FIELDS = ['notes', 'notesVisibleToStaff', 'assignedStaffIds'];
+export const SIGNED_EDITABLE_FIELDS = ['notes', 'notesVisibleToStaff', 'assignedStaffIds', 'staffDuties'];
+
+/** { addonId: [employeeId] } with unique string ids. */
+export function cleanStaffDuties(duties) {
+    return Object.fromEntries(Object.entries(duties || {})
+        .filter(([, ids]) => Array.isArray(ids))
+        .map(([addonId, ids]) => [addonId, [...new Set(ids.filter((id) => typeof id === 'string' && id))]]));
+}

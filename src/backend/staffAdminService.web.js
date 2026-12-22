@@ -76,6 +76,7 @@ import {
 import { EMPLOYEE_ACTION_KEYS } from 'backend/employeeTemplates.js';
 import { enqueueNotification, flushOutbox, PRIORITY } from 'backend/notificationOutbox.js';
 import { shapeBoardDays } from 'backend/scheduleDayShape.js';
+import { loadTrainingCatalog, trainingList, withTrainings, saveTrainings } from 'backend/staffTrainings.js';
 
 const PORTAL_URL = 'https://www.studiohappy.art/employee-portal';
 
@@ -240,7 +241,7 @@ export const getStaffAdminData = webMethod(Permissions.SiteMember, async (monthK
     const paddedToKey = shiftDateKey(toKey, 6);
 
     const canManageEmployees = getRolePermissionValue(role, 'manageEmployees');
-    const [board, settings, submissionsRaw, weeklySubsRaw, monthVacationsRaw, tuftingTypeIds, pendingVacationsResult] = await Promise.all([
+    const [board, settings, submissionsRaw, weeklySubsRaw, monthVacationsRaw, tuftingTypeIds, pendingVacationsResult, trainingCatalog] = await Promise.all([
         buildBoard(fromKey, toKey, { includeOffers: true }),
         loadSettings(),
         // All statuses (incl. REJECTED) so the tracker page shows the full picture;
@@ -258,6 +259,7 @@ export const getStaffAdminData = webMethod(Permissions.SiteMember, async (monthK
         canManageEmployees
             ? wixData.query('EmployeeVacations').eq('status', VACATION_STATUS.PENDING).limit(1).find(SA).catch(() => null)
             : Promise.resolve(null),
+        loadTrainingCatalog(),
     ]);
     const pendingVacationsTotal = pendingVacationsResult?.totalCount ?? 0;
 
@@ -373,7 +375,8 @@ export const getStaffAdminData = webMethod(Permissions.SiteMember, async (monthK
             manageRoles: canManageRoles,
             editTimeEntries: getRolePermissionValue(role, 'editTimeEntries'),
         },
-        employees,
+        employees: withTrainings(employees, trainingCatalog),
+        addonTrainings: trainingList(trainingCatalog),
         pendingVacationsCount: canManageEmployees ? pendingVacationsTotal : 0,
         workshopTypes: Object.values(board.typesById),
         workTypes: WORK_TYPES.map(value => ({ value, label: WORK_TYPE_LABELS[value] })),
@@ -481,6 +484,7 @@ async function persistEmployeePatch(roleId, patch, { callerRole, permissions } =
     if (Array.isArray(patch.skillIds)) {
         await applyEmployeeSkills(roleId, patch.skillIds);
     }
+    if (Array.isArray(patch.trainingIds)) await saveTrainings(roleId, patch.trainingIds);
 }
 
 /**
@@ -749,11 +753,11 @@ export const listBookingStaff = webMethod(Permissions.SiteMember, async () => {
     }
 
     const staffIds = staffList.map(s => s._id).filter(Boolean);
-    const rolesWithSkills = await attachSkillsToRoles(allRolesResult.items || []);
-    const allEmployees = rolesWithSkills
+    const [rolesWithSkills, trainingCatalog] = await Promise.all([attachSkillsToRoles(allRolesResult.items || []), loadTrainingCatalog()]);
+    const allEmployees = withTrainings(rolesWithSkills
         .map(r => mapEmployeeForAdmin(r, canSeeRates, canManageRoles, bookingStaffIdSet))
         .sort((a, b) => (a.priorityRank ?? 999) - (b.priorityRank ?? 999)
-            || a.displayName.localeCompare(b.displayName, 'he'));
+            || a.displayName.localeCompare(b.displayName, 'he')), trainingCatalog);
 
     return {
         staffIds,

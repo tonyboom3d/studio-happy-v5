@@ -2,6 +2,8 @@
 import wixData from 'wix-data';
 import { toDateKey } from 'backend/availabilityRules.js';
 import { venueModeOf } from 'backend/quoteVenue.js';
+import { loadAddonsCatalog } from 'backend/quoteCore.js';
+import { effectiveDuties } from 'public/custom-elements/quote-duties/staffDuties.js';
 
 const SA = { suppressAuth: true, suppressHooks: true };
 const IL = new Intl.DateTimeFormat('en-CA', {
@@ -27,7 +29,7 @@ export function israelLocalIso(dateKey, hm) {
     return '';
 }
 
-function mapEvent(q) {
+function mapEvent(q, catalog) {
     const dateKey = toDateKey(q.eventDate);
     if (!dateKey) return null;
     const outside = venueModeOf(q) === 'outside';
@@ -55,6 +57,9 @@ function mapEvent(q) {
         notesVisible: !!q.notesVisibleToStaff,
         customerNotes: q.customerNotes || '',
         assignedIds: q.assignedStaffIds || [],
+        // Catalog add-ons on this event; the client resolves duties from these + assignedIds.
+        addons: effectiveDuties(q.extras, [], {}, catalog).map(({ id, title, emoji, trainedIds }) => ({ id, title, emoji, trainedIds })),
+        duties: q.staffDuties || {},
     };
 }
 
@@ -67,8 +72,9 @@ export async function listScheduleQuoteEvents(fromKey, toKey) {
         .limit(200)
         .find(SA)
         .catch(() => ({ items: [] }));
+    const catalog = await loadAddonsCatalog().catch(() => []);
     return (res.items || [])
         .filter((q) => q.calendarEventId)
-        .map(mapEvent)
+        .map((q) => mapEvent(q, catalog))
         .filter((e) => e && e.dateKey >= fromKey && e.dateKey <= toKey);
 }

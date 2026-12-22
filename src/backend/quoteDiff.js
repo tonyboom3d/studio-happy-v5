@@ -10,7 +10,7 @@ const LABELS = {
     basePrice: 'מחיר סדנה לילד', priceOverride: 'סכום מלא מותאם', depositType: 'סוג מקדמה', depositValue: 'ערך מקדמה',
     balanceDueDate: 'מועד תשלום יתרה', expiresAt: 'תוקף ההצעה', allowOnlinePayment: 'תשלום מקוון',
     allowBankTransfer: 'העברה בנקאית', notes: 'הערות פנימיות', notesVisibleToStaff: 'הערות מוצגות לעובדים', extras: 'תוספות', assignedStaffIds: 'צוות משובץ',
-    workshopId: 'סדנה', totalAmount: 'סה"כ', templateId: 'תבנית חוזה', eventType: 'סוג אירוע',
+    staffDuties: 'שיבוץ לפי תוספת', workshopId: 'סדנה', totalAmount: 'סה"כ', templateId: 'תבנית חוזה', eventType: 'סוג אירוע',
     venueMode: 'מיקום האירוע', venueType: 'סוג המקום', venueFloor: 'קומה', venueApartment: 'דירה / משרד', venueNotes: 'הערות לכתובת',
     venueContactName: 'איש קשר במקום', venueContactPhone: 'טלפון איש קשר',
 };
@@ -25,6 +25,7 @@ const norm = (k, v) => {
     if (DATES.includes(k)) return dateStr(v);
     if (k === 'extras') return JSON.stringify((v || []).map((x) => [x.id, x.title, Number(x.price) || 0]).sort());
     if (k === 'assignedStaffIds') return JSON.stringify([...(v || [])].sort());
+    if (k === 'staffDuties') return JSON.stringify(Object.entries(v || {}).map(([a, ids]) => [a, [...ids].sort()]).sort());
     if (typeof v === 'boolean') return v;
     if (v === null || v === undefined || v === '') return '';
     return typeof v === 'number' ? v : String(v).trim();
@@ -53,8 +54,8 @@ async function staffNames(ids) {
 export async function diffQuote(before, after, keys) {
     const out = [];
     const all = [...new Set([...keys, 'totalAmount'])];
-    const staffIds = [...new Set([...(before.assignedStaffIds || []), ...(after.assignedStaffIds || [])])];
-    const names = keys.includes('assignedStaffIds') ? await staffNames(staffIds) : {};
+    const staffIds = [...new Set([...(before.assignedStaffIds || []), ...(after.assignedStaffIds || []), ...Object.values(after.staffDuties || {}).flat()])];
+    const names = keys.includes('assignedStaffIds') || keys.includes('staffDuties') ? await staffNames(staffIds) : {};
     const tplIds = [before.templateId, after.templateId].filter(Boolean);
     const tplNames = keys.includes('templateId') && tplIds.length
         ? Object.fromEntries((await wixData.query('QuoteTemplates').hasSome('_id', tplIds).fields('name').find(SA).catch(() => ({ items: [] }))).items.map((t) => [t._id, t.name]))
@@ -64,6 +65,11 @@ export async function diffQuote(before, after, keys) {
         const label = LABELS[k] || k;
         if (k === 'templateId') {
             out.push({ label, from: tplNames[before.templateId] || 'ברירת מחדל', to: tplNames[after.templateId] || 'ברירת מחדל' });
+        } else if (k === 'staffDuties') {
+            const text = Object.entries(after.staffDuties || {})
+                .filter(([a, ids]) => JSON.stringify(ids) !== JSON.stringify(before.staffDuties?.[a]))
+                .map(([a, ids]) => `${(after.extras || []).find((x) => x.id === a)?.title || a}: ${ids.map((id) => names[id] || id).join(', ') || 'ללא'}`);
+            out.push({ label, text: text.join(' · ') || 'עודכן' });
         } else if (k === 'extras' || k === 'assignedStaffIds') {
             const id = (x) => (k === 'extras' ? x.id : x);
             const name = (x) => (k === 'extras' ? x.title : names[x] || x);

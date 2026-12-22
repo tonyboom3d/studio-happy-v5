@@ -3,7 +3,7 @@ import { Permissions, webMethod } from 'wix-web-module';
 import wixData from 'wix-data';
 import { auth } from '@wix/essentials';
 import { computeAmounts } from 'backend/quotePricing.js';
-import { toManyChatPhone, getQuoteSettings, LOCKED_STATUSES, SIGNED_EDITABLE_FIELDS } from 'backend/quoteCore.js';
+import { toManyChatPhone, getQuoteSettings, cleanStaffDuties, LOCKED_STATUSES, SIGNED_EDITABLE_FIELDS } from 'backend/quoteCore.js';
 import { writeQuoteLog } from 'backend/quoteLog.js';
 import { quoteError } from 'backend/quoteErrors.js';
 import { diffQuote } from 'backend/quoteDiff.js';
@@ -26,7 +26,7 @@ const EDITABLE_FIELDS = [
     'customerName', 'customerEmail', 'customerPhone', 'companyName', 'companyRole', 'eventLocation', 'eventAddress',
     'participants', 'adults', 'eventDate', 'eventStartTime', 'eventEndTime', 'workshopId', 'requestedWorkshop', 'workshopClosed',
     'requiredInstructors', 'extras', 'basePrice', 'priceOverride', 'depositType', 'depositValue', 'eventType',
-    'balanceDueDate', 'expiresAt', 'allowOnlinePayment', 'allowBankTransfer', 'notes', 'notesVisibleToStaff', 'assignedStaffIds', 'templateId',
+    'balanceDueDate', 'expiresAt', 'allowOnlinePayment', 'allowBankTransfer', 'notes', 'notesVisibleToStaff', 'assignedStaffIds', 'staffDuties', 'templateId',
     ...VENUE_FIELDS,
 ];
 
@@ -78,6 +78,7 @@ export const updateQuote = webMethod(Permissions.Admin, async (quoteId, patch = 
     if (!Object.keys(changes).length) return { quote, changed: [] };
 
     DATE_FIELDS.forEach((k) => { if (k in changes) changes[k] = toDate(changes[k]); });
+    if ('staffDuties' in changes) changes.staffDuties = cleanStaffDuties(changes.staffDuties);
     if ('customerPhone' in changes) changes.customerPhone = toManyChatPhone(changes.customerPhone);
     if ('requiredInstructors' in changes) changes.requiredInstructors = Math.max(0, parseInt(changes.requiredInstructors, 10) || 0);
     if ('eventType' in changes && !['birthday', 'event'].includes(changes.eventType)) throw new Error('VALIDATION:סוג האירוע אינו תקין.');
@@ -128,7 +129,7 @@ export const updateQuote = webMethod(Permissions.Admin, async (quoteId, patch = 
     const actor = await getActor(actorName);
     const diff = await diffQuote(quote, saved, Object.keys(changes).filter((k) => k !== 'templateBodyHtml')).catch(() => []);
     if (diff.length) await writeQuoteLog(quoteId, 'quote_updated', { changes: diff }, actor);
-    if ('assignedStaffIds' in changes) saved = await syncStaffNotifications(saved);
+    if ('assignedStaffIds' in changes || 'staffDuties' in changes) saved = await syncStaffNotifications(saved);
     return { quote: saved, changed: Object.keys(changes) };
     } catch (err) { return quoteError(err); }
 });

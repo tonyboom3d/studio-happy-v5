@@ -3525,7 +3525,7 @@ function __wdInjectGlobalAssets() {
         }
 
         function quoteTypeLabel(w) {
-            return `🎂 ${w?.title || 'סדנה'}`;
+            return [`🎂 ${w?.title || 'סדנה'}`, w?.emoji].filter(Boolean).join(' ');
         }
 
         function buildQuoteDetailsHtml(order) {
@@ -3560,7 +3560,9 @@ function __wdInjectGlobalAssets() {
             }
             const cells = rows.filter(([, v]) => v).map(([k, v]) => `<div class="bg-pink-50 border border-pink-100 rounded-lg px-3 py-2"><span class="block text-[11px] text-pink-700 font-bold">${escapeHtml(k)}</span><span class="text-sm text-gray-800">${escapeHtml(v)}</span></div>`).join('');
             const notes = d.systemNotes ? `<div class="mt-3 bg-amber-50 border border-amber-100 rounded-lg p-3 text-sm text-amber-900"><strong class="block mb-0.5 text-xs text-amber-700">הערות מערכת</strong>${escapeHtml(d.systemNotes)}</div>` : '';
-            return `<div class="px-8 pt-5 pb-4 w-full"><h4 class="text-sm font-bold text-gray-800 mb-3">פרטי ההזמנה</h4><div class="grid grid-cols-2 md:grid-cols-3 gap-2">${cells}</div>${notes}</div>`;
+            const dutyRows = (d.duties || []).map((x) => `<div class="text-sm text-gray-800">${escapeHtml(x.emoji)} <strong>${escapeHtml(x.title)}:</strong> ${escapeHtml(x.names.join(', ') || 'לא שובץ')}</div>`).join('');
+            const duties = dutyRows ? `<div class="mt-3 bg-emerald-50 border border-emerald-100 rounded-lg p-3"><strong class="block mb-1 text-xs text-emerald-700">מי עושה מה</strong>${dutyRows}</div>` : '';
+            return `<div class="px-8 pt-5 pb-4 w-full"><h4 class="text-sm font-bold text-gray-800 mb-3">פרטי ההזמנה</h4><div class="grid grid-cols-2 md:grid-cols-3 gap-2">${cells}</div>${duties}${notes}</div>`;
         }
 
         function buildPaymentSummaryHtml(order) {
@@ -4075,14 +4077,15 @@ function __wdInjectGlobalAssets() {
                 // a single "+N" badge (hover shows the rest) for any additional staff.
                 const escInstructor = (v) => String(v ?? '')
                     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+                const instructorLabel = (name) => escInstructor([name, w.instructorEmoji?.[name]].filter(Boolean).join(' '));
                 let instructorsHtml = '';
                 if (w.instructors && w.instructors.length > 0) {
                     const firstInstructor = w.instructors[0];
-                    instructorsHtml += `<span class="bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded text-xs border border-emerald-200 font-semibold whitespace-nowrap">${escInstructor(firstInstructor)}</span>`;
+                    instructorsHtml += `<span class="bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded text-xs border border-emerald-200 font-semibold whitespace-nowrap">${instructorLabel(firstInstructor)}</span>`;
 
                     if (w.instructors.length > 1) {
                         const extraCount = w.instructors.length - 1;
-                        const extraNames = w.instructors.slice(1).map(escInstructor).join(', ');
+                        const extraNames = w.instructors.slice(1).map(instructorLabel).join(', ');
                         const tooltipId = `instructors-tooltip-${w.id}`;
                         instructorsHtml += `
                             <div class="relative inline-block">

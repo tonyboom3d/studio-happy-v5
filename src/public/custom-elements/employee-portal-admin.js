@@ -8,6 +8,7 @@ import { renderScheduleCalendar } from './schedule-calendar/calendarActions.js';
 import { TRACKER_STYLE } from './employee-admin/tracker/trackerStyle.js';
 import { renderTracker } from './employee-admin/tracker/trackerView.js';
 import { handleTrackerClick, handleTrackerChange } from './employee-admin/tracker/trackerActions.js';
+import { trainingOptions, readTrainingIds } from './employee-admin/addonTrainings.js';
 import { NEW_EMP_STYLE, renderNewEmployeeForm, captureNewEmployeeDraft, handleNewEmployeeClick } from './employee-admin/employeeCreate.js';
 
 export const ADMIN_STYLE = `
@@ -382,6 +383,8 @@ function readEmployeeFormValues(ce, d) {
     };
     const skillEls = [...ce.querySelectorAll('.epa-skill')];
     if (skillEls.length) patch.skillIds = skillEls.filter(x => x.checked).map(x => x.value);
+    const trainingIds = readTrainingIds(ce);
+    if (trainingIds) patch.trainingIds = trainingIds;
     if (d?.permissions?.manageRates) {
         patch.rateStudio = num('epaF_rateStudio');
         patch.rateInstruction = num('epaF_rateInstruction');
@@ -1561,14 +1564,21 @@ function renderEmpAccordion(ce, accId, title, bodyHtml) {
     </div>`;
 }
 
-function renderPermissionGroups(ce, d, permissions) {
-    return (d.permissionGroups || []).map(g => {
+function renderPermissionGroups(ce, d, e) {
+    const permissions = e.permissions;
+    const trainings = trainingOptions(e, d, esc);
+    // Without role management the special-skills group still holds the trainings.
+    const groups = d.permissions.manageRoles ? d.permissionGroups || []
+        : (trainings.total ? [{ id: 'skills', label: 'כישורים מיוחדים', keys: [] }] : []);
+    return groups.map(g => {
         const accId = `perm-${g.id}`;
-        const enabled = g.keys.filter(k => permissions?.[k]).length;
+        const extra = g.id === 'skills' ? trainings : { total: 0, enabled: 0, html: '' };
+        const enabled = g.keys.filter(k => permissions?.[k]).length + extra.enabled;
         const body = `<div class="epa-skills" style="margin-top:4px">
             ${g.keys.map(k => `<label><input type="checkbox" class="epaPerm" data-perm="${k}" ${permissions?.[k] ? 'checked' : ''}> ${esc(d.permissionLabels?.[k] || k)}</label>`).join('')}
+            ${extra.html}
         </div>`;
-        return renderEmpAccordion(ce, accId, `${esc(g.label)} <span style="font-weight:400;font-size:11px;color:#64748b">(${enabled}/${g.keys.length})</span>`, body);
+        return renderEmpAccordion(ce, accId, `${esc(g.label)} <span style="font-weight:400;font-size:11px;color:#64748b">(${enabled}/${g.keys.length + extra.total})</span>`, body);
     }).join('');
 }
 
@@ -1588,10 +1598,11 @@ function renderEmployeeForm(ce, e, d) {
         <div><label>תעריף סטודיו</label><input id="epaF_rateStudio" type="number" value="${e.rateStudio ?? ''}"></div>
         <div><label>תעריף הדרכה</label><input id="epaF_rateInstruction" type="number" value="${e.rateInstruction ?? ''}"></div>
         <div><label>תעריף צמר</label><input id="epaF_rateWool" type="number" value="${e.rateWool ?? ''}"></div>` : '';
-    const permissionsSection = d.permissions.manageRoles ? `
+    const groupsHtml = renderPermissionGroups(ce, d, e);
+    const permissionsSection = groupsHtml ? `
         <div class="epa-section" style="margin-top:4px">
-            <div class="epa-panel-title"><h3>הרשאות מפורטות</h3></div>
-            ${renderPermissionGroups(ce, d, e.permissions)}
+            <div class="epa-panel-title"><h3>${d.permissions.manageRoles ? 'הרשאות מפורטות' : 'הכשרות מיוחדות'}</h3></div>
+            ${groupsHtml}
         </div>` : '';
     return `<div class="epa-form">
             <div><label>שם תצוגה</label><input id="epaF_displayName" value="${esc(e.displayName)}"></div>

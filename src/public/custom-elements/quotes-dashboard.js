@@ -2,6 +2,9 @@
 // Bridge: dispatches 'quotes-action' {type, payload, requestId}; page answers via the
 // 'action-result' attribute: JSON {requestId, ok, data, error}. Add attribute mock="true" for local dev.
 
+import { effectiveDuties, dutiesEmoji, staffEmoji } from './quote-duties/staffDuties.js';
+import { renderDutyPicker } from './quote-duties/dutyPicker.js';
+
 const TAG = 'quotes-dashboard';
 const T0 = performance.now();
 const dbg = (msg, extra) => console.log(`[quotes-FE +${Math.round(performance.now() - T0)}ms] ${msg}`, extra !== undefined ? extra : '');
@@ -580,6 +583,7 @@ class QuotesDashboard extends HTMLElement {
         const t = e.target;
         if (t.dataset.filter) { this.s.filters[t.dataset.filter] = t.value || undefined; if (t.dataset.filter === 'workshopClosed') this.s.filters.workshopClosed = t.value; this.s.skip = 0; this.load(); }
         else if (t.id === 'staffPick' && t.value && this.s.detail?.draft) { this.toggleStaff(t.value, true); this.render(); }
+        else if (t.dataset.duty && t.value && this.s.detail?.draft) { this.setDuty(t.dataset.duty, (ids) => [...ids, t.value]); this.render(); }
         else if (t.dataset.ws && this.s.detail?.draft && !this.isLocked()) {
             const set = new Set(this.s.detail.draft.workshops || []);
             t.checked ? set.add(t.value) : set.delete(t.value);
@@ -601,6 +605,15 @@ class QuotesDashboard extends HTMLElement {
         const ids = new Set(d.assignedStaffIds || []);
         checked ? ids.add(id) : ids.delete(id);
         d.assignedStaffIds = [...ids];
+    }
+
+    duties(q) { return effectiveDuties(q.extras, q.assignedStaffIds, q.staffDuties, this.s.addons); }
+
+    setDuty(addonId, update) {
+        const d = this.s.detail.draft;
+        const ids = update(this.duties(d).find((x) => x.id === addonId)?.staffIds || []);
+        d.staffDuties = { ...(d.staffDuties || {}), [addonId]: ids };
+        ids.forEach((id) => this.toggleStaff(id, true));
     }
 
     readField(t) {
@@ -696,6 +709,7 @@ class QuotesDashboard extends HTMLElement {
         if (a === 'addCustomExtra') return this.addCustomExtra();
         if (a === 'delExtra') { this.s.detail.draft.extras.splice(Number(el.dataset.i), 1); return this.render(); }
         if (a === 'delStaff') { this.toggleStaff(el.dataset.id, false); return this.render(); }
+        if (a === 'delDuty') { this.setDuty(el.dataset.addon, (ids) => ids.filter((x) => x !== el.dataset.id)); return this.render(); }
         if (a === 'approveTransfer' || a === 'rejectTransfer') return this.reviewTransfer(a === 'approveTransfer');
         if (a === 'markPaid') return this.markPaid();
         if (a === 'sendEmail' || a === 'sendWhatsapp') return this.sendQuote(a === 'sendEmail' ? 'email' : 'whatsapp');
@@ -730,7 +744,7 @@ class QuotesDashboard extends HTMLElement {
             const q = d.quote;
             this.s.detail = {
                 id, quote: q, log: d.log || [], payments: d.payments || [], proofs: d.proofs || [], signatureUrl: d.signatureUrl || '', busyStaff: {}, staff: [], staffLoading: true,
-                draft: { ...q, extras: (q.extras || []).map((x) => ({ ...x })), assignedStaffIds: [...(q.assignedStaffIds || [])], workshops: splitWs(q.requestedWorkshop), eventDate: ymd(q.eventDate), expiresAt: ymd(q.expiresAt), balanceDueDate: ymd(q.balanceDueDate), hasDeposit: Number(q.depositValue) > 0, venueMode: q.venueMode || (String(q.eventAddress || '').trim() ? 'outside' : 'studio') },
+                draft: { ...q, extras: (q.extras || []).map((x) => ({ ...x })), assignedStaffIds: [...(q.assignedStaffIds || [])], staffDuties: { ...(q.staffDuties || {}) }, workshops: splitWs(q.requestedWorkshop), eventDate: ymd(q.eventDate), expiresAt: ymd(q.expiresAt), balanceDueDate: ymd(q.balanceDueDate), hasDeposit: Number(q.depositValue) > 0, venueMode: q.venueMode || (String(q.eventAddress || '').trim() ? 'outside' : 'studio') },
             };
             this.render();
             this.loadStaff(id, q.eventDate);
@@ -828,14 +842,14 @@ class QuotesDashboard extends HTMLElement {
                 priceOverride: num(d.priceOverride), depositType: d.depositType, depositValue: d.hasDeposit ? num(d.depositValue) ?? 0 : 0,
                 balanceDueDate: d.balanceDueDate || null, expiresAt: d.expiresAt || null,
                 allowOnlinePayment: !!d.allowOnlinePayment, allowBankTransfer: !!d.allowBankTransfer, notes: d.notes || '', notesVisibleToStaff: !!d.notesVisibleToStaff,
-                assignedStaffIds: d.assignedStaffIds || [], templateId: d.templateId || '',
+                assignedStaffIds: d.assignedStaffIds || [], staffDuties: d.staffDuties || {}, templateId: d.templateId || '',
                 venueMode: d.venueMode === 'outside' ? 'outside' : 'studio',
                 ...(d.venueMode === 'outside' ? {
                     venueType: d.venueType || '', eventAddress: d.eventAddress || '', venueFloor: d.venueFloor || '', venueApartment: d.venueApartment || '',
                     venueNotes: d.venueNotes || '', venueContactName: d.venueContactName || '', venueContactPhone: d.venueContactPhone || '',
                 } : {}),
             };
-        if (locked && this.s.detail.quote.status !== 'cancelled') patch.assignedStaffIds = d.assignedStaffIds || [];
+        if (locked && this.s.detail.quote.status !== 'cancelled') Object.assign(patch, { assignedStaffIds: d.assignedStaffIds || [], staffDuties: d.staffDuties || {} });
         this.s.saving = true; this.render();
         try {
             await this.req('update', { id: this.s.detail.id, patch });
@@ -1289,11 +1303,12 @@ class QuotesDashboard extends HTMLElement {
         const th = (label, field) => field ? `<th class="s" data-act="sort" data-field="${field}">${label}${this.s.sort.field === field ? (this.s.sort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>` : `<th>${label}</th>`;
         const waiting = this.s.items.filter((q) => q.paymentStatus === 'awaiting_transfer_approval').length;
         const rows = this.s.items.map((q) => {
-            const extras = (q.extras || []).map((x) => x.title).join(', ');
+            const duties = this.duties(q);
+            const extras = (q.extras || []).map((x) => [duties.find((y) => y.id === x.id)?.emoji, x.title].filter(Boolean).join(' ')).join(', ');
             const assigned = (q.assignedStaffIds || []).length;
             const proof = q.paymentStatus === 'awaiting_transfer_approval';
             return `<tr class="row${proof ? ' alert' : ''}" data-act="row" data-id="${esc(q._id)}">
-                <td>${proof ? '<i class="ping" title="אסמכתא ממתינה לאישור"></i>' : ''}${(q.conflicts || []).length ? '<span class="conflict" title="התנגשות ביומן">🔴 </span>' : ''}<b>${esc(q.customerName || '—')}</b><div class="sub">${esc(phoneDisp(q.customerPhone))}</div></td>
+                <td>${proof ? '<i class="ping" title="אסמכתא ממתינה לאישור"></i>' : ''}${(q.conflicts || []).length ? '<span class="conflict" title="התנגשות ביומן">🔴 </span>' : ''}<b>${esc(q.customerName || '—')}</b> ${esc(dutiesEmoji(duties))}<div class="sub">${esc(phoneDisp(q.customerPhone))}</div></td>
                 <td><span class="badge purple">${esc(L.type[q.eventType] || q.eventType || '—')}</span>${(q.venueMode === 'outside' || (!q.venueMode && String(q.eventAddress || '').trim())) ? ' <span class="badge amber">מחוץ לסטודיו</span>' : ''}</td>
                 <td>${badge(L.sig, 'sig', q.signatureStatus)}</td><td>${badge(L.pay, 'pay', q.paymentStatus)}</td>
                 <td>${q.totalAmount != null ? money(q.totalAmount) : '-'}</td><td>${money(q.depositAmount)}</td><td>${money(q.balanceAmount)}</td><td>${esc(L.method[q.selectedPaymentMethod] || '—')}</td>
@@ -1323,6 +1338,7 @@ class QuotesDashboard extends HTMLElement {
         if (dt.staffLoading) return '<div class="sub">טוען עובדים...</div>';
         if (!dt.staff.length) return '<div class="sub">אין עובדים פעילים</div>';
         const chosen = new Set(d.assignedStaffIds || []);
+        const duties = this.duties(d);
         const card = (a) => {
             const have = new Set((a.trainings || []).map((t) => t.id));
             const missing = (d.extras || []).filter((x) => x.source === 'catalog' && !have.has(x.id));
@@ -1332,7 +1348,7 @@ class QuotesDashboard extends HTMLElement {
             const busyList = dt.busyStaff[a.id] || [];
             const busyTitle = busyList.map((b) => `${b.label}${b.start ? ` ${b.start}–${b.end || '?'}` : ''}`).join(' | ');
             const busyNote = busyList.length ? `<div class="sub">⚠️ <span class="badge amber" style="cursor:help" title="${esc(busyTitle)}">${busyList.some((b) => b.kind !== 'availability') ? 'משובץ/ת באותו יום' : 'הגיש/ה זמינות באותו יום'}</span></div>` : '';
-            return `<div class="staffRow"><div><b>${esc(a.name)}</b>${trainedBadge}${blocked ? '' : ` <button data-act="delStaff" data-id="${esc(a.id)}">✕</button>`}</div>${trainTxt}${busyNote}</div>`;
+            return `<div class="staffRow"><div><b>${esc(a.name)}</b> ${esc(staffEmoji(duties, a.id))}${trainedBadge}${blocked ? '' : ` <button data-act="delStaff" data-id="${esc(a.id)}">✕</button>`}</div>${trainTxt}${busyNote}</div>`;
         };
         const selected = dt.staff.filter((a) => chosen.has(a.id)).map(card).join('') || '<div class="sub">לא שובץ עובד</div>';
         const opts = dt.staff.filter((a) => !chosen.has(a.id)).map((a) => {
@@ -1341,7 +1357,7 @@ class QuotesDashboard extends HTMLElement {
             return `<option value="${esc(a.id)}">${esc(a.name)}${trains ? ` — ${esc(trains)}` : ''}${busy}</option>`;
         }).join('');
         const pick = blocked ? '' : `<select id="staffPick" style="width:100%;margin-bottom:8px"><option value="">בחרו עובד/ת</option>${opts}</select>`;
-        return `${pick}<div class="staffList">${selected}</div>`;
+        return `${pick}<div class="staffList">${selected}</div>${renderDutyPicker({ duties, staff: dt.staff, busyStaff: dt.busyStaff, blocked, esc })}`;
     }
 
     // ---------- drawer ----------
@@ -1527,7 +1543,7 @@ class QuotesDashboard extends HTMLElement {
         const tabs = STEPS.map(([k, label, ic]) => `<button type="button" class="tab${k === tab ? ' on' : ''}" data-act="tab" data-k="${k}">${k === 'payment' && proofWait ? '<i class="ping" title="אסמכתא ממתינה"></i>' : ''}${ic} ${label}${issues[k] ? '<i class="dot" title="חסרים פרטים"></i>' : ''}</button>`).join('');
         const prev = STEPS[idx - 1]; const next = STEPS[idx + 1];
         return `<div class="mask" data-act="close"></div><div class="drawer">
-            <div class="dh"><h2>${esc(q.customerName || 'הצעה')} ${q.quoteNumber ? `<span class="sub">#${q.quoteNumber}</span>` : ''}</h2>${badge(L.status, 'status', q.status)}${proofWait ? badge(L.pay, 'pay', 'awaiting_transfer_approval') : ''}<button data-act="close">✕</button></div>
+            <div class="dh"><h2>${esc(dutiesEmoji(this.duties(dt.draft)))} ${esc(q.customerName || 'הצעה')} ${q.quoteNumber ? `<span class="sub">#${q.quoteNumber}</span>` : ''}</h2>${badge(L.status, 'status', q.status)}${proofWait ? badge(L.pay, 'pay', 'awaiting_transfer_approval') : ''}<button data-act="close">✕</button></div>
             <div class="tabs">${tabs}</div>
             <div class="db">
               ${locked ? '<div class="lockmsg">ההצעה נעולה לעריכה (נחתמה / פגה / בוטלה). ניתן לערוך הערות בלבד.</div>' : ''}

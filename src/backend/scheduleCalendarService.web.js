@@ -14,6 +14,7 @@ import { listScheduleQuoteEvents } from 'backend/quoteScheduleEvents.js';
 import { diffQuote } from 'backend/quoteDiff.js';
 import { writeQuoteLog } from 'backend/quoteLog.js';
 import { syncStaffNotifications } from 'backend/quoteStaffNotify.js';
+import { cleanStaffDuties } from 'backend/quoteCore.js';
 
 const SA = { suppressAuth: true };
 const MAX_RANGE_DAYS = 42;
@@ -151,6 +152,27 @@ export const scheduleAssignQuoteStaff = webMethod(Permissions.SiteMember, async 
     let saved = await wixData.update('Quotes', next, SA);
 
     const diff = await diffQuote(quote, saved, ['assignedStaffIds']).catch(() => []);
+    if (diff.length) await writeQuoteLog(quoteId, 'quote_updated', { changes: diff }, { type: 'staff', name: role?.displayName || 'לוח שיבוץ', userId: '' });
+    saved = await syncStaffNotifications(saved);
+
+    return { ok: true, eventId, assignedStaffIds: saved.assignedStaffIds || [] };
+});
+
+/** Manager sets who handles one add-on of a private event; picked staff join the event. */
+export const scheduleSetQuoteDuty = webMethod(Permissions.SiteMember, async (eventId, addonId, staffIds) => {
+    const { role } = await assertEmployeeAccess('manageScheduling');
+    const quoteId = String(eventId || '').replace(/^quote:/, '');
+    if (!quoteId || !addonId || !Array.isArray(staffIds)) throw new Error('BAD_REQUEST: חסרים פרטים לשיבוץ.');
+
+    const quote = await wixData.get('Quotes', quoteId, SA).catch(() => null);
+    if (!quote) throw new Error('NOT_FOUND: האירוע לא נמצא.');
+    if (quote.status === 'cancelled') throw new Error('BAD_REQUEST: ההצעה בוטלה.');
+
+    const staffDuties = cleanStaffDuties({ ...(quote.staffDuties || {}), [addonId]: staffIds });
+    const assignedStaffIds = [...new Set([...(quote.assignedStaffIds || []), ...staffDuties[addonId]])];
+    let saved = await wixData.update('Quotes', { ...quote, staffDuties, assignedStaffIds }, SA);
+
+    const diff = await diffQuote(quote, saved, ['assignedStaffIds', 'staffDuties']).catch(() => []);
     if (diff.length) await writeQuoteLog(quoteId, 'quote_updated', { changes: diff }, { type: 'staff', name: role?.displayName || 'לוח שיבוץ', userId: '' });
     saved = await syncStaffNotifications(saved);
 

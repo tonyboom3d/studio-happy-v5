@@ -1,5 +1,6 @@
 /** Schedule-calendar state: per-date cache, derived events, optimistic ops with rollback. */
 import { ilParts, hmToMin, minToHm, rangeKeys, todayKeyIL } from './calendarLayout.js';
+import { effectiveDuties } from '../quote-duties/staffDuties.js';
 
 const EMPTY_SETTINGS = () => ({
     defaultShiftStart: '', defaultShiftEnd: '',
@@ -197,6 +198,7 @@ export function buildEvents(cal, keys, { applyFilters = true } = {}) {
                 capacity: null,
                 people: peopleCount,
                 quote: q,
+                duties: effectiveDuties(q.addons, assignedIds, q.duties, q.addons),
             });
         }
     }
@@ -338,6 +340,12 @@ export function applyOp(cal, op) {
         case 'quoteNotes': {
             const q = (cal.cache.privateEvents || []).find((e) => e.id === p.eventId);
             if (q) { q.quoteNotes = p.notes; q.notesVisible = p.visible; }
+            break;
+        }
+        case 'quoteDuty': {
+            const q = (cal.cache.privateEvents || []).find((e) => e.id === p.eventId);
+            if (q) q.duties = { ...(q.duties || {}), [p.addonId]: p.staffIds };
+            p.staffIds.forEach((id) => applyQuoteAssign(cal, p.eventId, id, true));
             break;
         }
         case 'quoteAssign':

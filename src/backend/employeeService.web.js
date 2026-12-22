@@ -58,6 +58,8 @@ import { getRoleSkillWorkshopIds, loadRoleWithSkills } from 'backend/staffRoles.
 import { loadMyChangeRequests } from 'backend/shiftChangeRequests.js';
 import { loadMySwapRequests } from 'backend/shiftSwaps.js';
 import { loadVacationsForEmployee, loadVacationHistoryForEmployee, requestEmployeeDaysOff } from 'backend/vacations.js';
+import { loadAddonsCatalog } from 'backend/quoteCore.js';
+import { effectiveDuties, dutiesEmoji, namedDuties } from 'public/custom-elements/quote-duties/staffDuties.js';
 
 const SA = { suppressAuth: true };
 const SESSION_MATCH_TOLERANCE_MS = 5 * 60 * 1000;
@@ -372,12 +374,22 @@ async function loadScheduledQuoteWorkshops(scheduledSubmissions, employeeId) {
         .find(SA)
         .catch(() => ({ items: [] }));
 
+    const coStaffIds = [...new Set((result.items || []).flatMap(q => q.assignedStaffIds || []))];
+    const [catalog, staffRes] = coStaffIds.length ? await Promise.all([
+        loadAddonsCatalog().catch(() => []),
+        wixData.query('Dashboard_Roles').hasSome('_id', coStaffIds).limit(100).find(SA).catch(() => ({ items: [] })),
+    ]) : [[], { items: [] }];
+    const staffNames = Object.fromEntries(staffRes.items.map(r => [r._id, r.displayName || '']));
+
     return (result.items || [])
         .filter(q => !q.cancelledAt && Number(q.paidAmount) > 0)
         .map(q => {
             const date = toDateKey(q.eventDate);
             if (!dateKeySet.has(date)) return null;
+            const duties = effectiveDuties(q.extras, q.assignedStaffIds, q.staffDuties, catalog);
             return {
+                emoji: dutiesEmoji(duties),
+                duties: namedDuties(duties, staffNames),
                 orderId: `quote-${q._id}`,
                 serviceId: '',
                 date,

@@ -47,6 +47,8 @@ import {
 } from 'backend/quoteSketches.js';
 import { writeQuoteLog } from 'backend/quoteLog.js';
 import { venueModeOf } from 'backend/quoteVenue.js';
+import { loadAddonsCatalog } from 'backend/quoteCore.js';
+import { effectiveDuties, dutiesEmoji, staffEmoji, namedDuties } from 'public/custom-elements/quote-duties/staffDuties.js';
 
 const SA = { suppressAuth: true };
 const ORDER_DEBUG_USER_ID = 'e5af95ac-27b1-45e9-9de4-bd89adffc953';
@@ -215,7 +217,9 @@ function quotePhoneDisp(phone) {
 }
 
 /** A quote blocks the calendar only after it is paid (or marked paid). Those become their own dashboard row. */
-function mapCalendarQuote(quote, staffNames, attach = null) {
+function mapCalendarQuote(quote, staffNames, attach = null, catalog = []) {
+    const duties = effectiveDuties(quote.extras, quote.assignedStaffIds, quote.staffDuties, catalog);
+    const addonEmoji = Object.fromEntries(duties.map((d) => [d.id, d.emoji]));
     const start = quoteLocalInstant(quote, quote.eventStartTime);
     const end = quoteLocalInstant(quote, quote.eventEndTime);
     const id = `quote-${quote._id}`;
@@ -253,6 +257,8 @@ function mapCalendarQuote(quote, staffNames, attach = null) {
             allGroupsCount: 1,
             waitlist: 0,
             instructors: (quote.assignedStaffIds || []).map((i) => staffNames[i]).filter(Boolean),
+            emoji: dutiesEmoji(duties),
+            instructorEmoji: Object.fromEntries((quote.assignedStaffIds || []).map((i) => [staffNames[i], staffEmoji(duties, i)])),
             totalSketchesNeeded: sketchesNeeded, sketchesSelected, sketchesReady, checkedInCount: 0,
             hasAlert, hasNotReadyAlert, isUrgent: (hasAlert || hasNotReadyAlert) && hoursToStart <= 48, unlinkedAddOns: [], isQuote: true,
             outsideStudio: venueModeOf(quote) === 'outside',
@@ -286,7 +292,8 @@ function mapCalendarQuote(quote, staffNames, attach = null) {
                 venueContactName: quote.venueContactName || '',
                 venueContactPhone: quote.venueContactPhone || '',
                 company: quote.companyName || '',
-                extras: (quote.extras || []).map((e) => e.title || e.name).filter(Boolean).join(', '),
+                extras: (quote.extras || []).map((e) => [addonEmoji[e.id], e.title || e.name].filter(Boolean).join(' ')).filter(Boolean).join(', '),
+                duties: namedDuties(duties, staffNames),
                 systemNotes: quote.notes || '',
                 notesVisibleToStaff: !!quote.notesVisibleToStaff,
                 total: Number(quote.totalAmount) || 0,
@@ -1817,9 +1824,9 @@ export const getInitialDashboardData = webMethod(Permissions.SiteMember, async (
     }
     const calendarQuotes = await calendarQuotesInRange(startDate, endDate);
     if (calendarQuotes.length) {
-        const [staffNames, quoteAttachments] = await Promise.all([quoteStaffNameMap(calendarQuotes), loadQuoteAttachments(calendarQuotes)]);
+        const [staffNames, quoteAttachments, catalog] = await Promise.all([quoteStaffNameMap(calendarQuotes), loadQuoteAttachments(calendarQuotes), loadAddonsCatalog().catch(() => [])]);
         for (const quote of calendarQuotes) {
-            const mapped = mapCalendarQuote(quote, staffNames, quoteAttachments[quote._id]);
+            const mapped = mapCalendarQuote(quote, staffNames, quoteAttachments[quote._id], catalog);
             workshopRows.push(mapped.workshop);
             dashboardOrders.push(mapped.order);
             sessionAssignedEmployeeMap[mapped.workshop.id] = mapped.staffIds;
@@ -3240,9 +3247,9 @@ export const searchDashboardOrders = webMethod(Permissions.SiteMember, async (ra
     const quoteHits = await searchCalendarQuotes(query);
     const visibleHits = canManageOrdersSystem ? quoteHits : quoteHits.filter((q) => (q.assignedStaffIds || []).includes(myEmployeeId));
     if (visibleHits.length) {
-        const [staffNames, quoteAttachments] = await Promise.all([quoteStaffNameMap(visibleHits), loadQuoteAttachments(visibleHits)]);
+        const [staffNames, quoteAttachments, catalog] = await Promise.all([quoteStaffNameMap(visibleHits), loadQuoteAttachments(visibleHits), loadAddonsCatalog().catch(() => [])]);
         for (const quote of visibleHits) {
-            const mapped = mapCalendarQuote(quote, staffNames, quoteAttachments[quote._id]);
+            const mapped = mapCalendarQuote(quote, staffNames, quoteAttachments[quote._id], catalog);
             payload.workshops.push(mapped.workshop);
             const quoteOrder = canManageOrdersSystem ? mapped.order : hideQuoteCosts(mapped.order);
             if (!canManageOrdersSystem) {

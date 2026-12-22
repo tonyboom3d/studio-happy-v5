@@ -38,4 +38,4 @@ export function matchExtrasFromText(text, catalog) {
 }
 
 export const LOCKED_STATUSES = ['signed', 'expired', 'cancelled'];
-export const SIGNED_EDITABLE_FIELDS = ['notes', 'assignedStaffIds'];
+export const SIGNED_EDITABLE_FIELDS = ['notes', 'notesVisibleToStaff', 'assignedStaffIds'];

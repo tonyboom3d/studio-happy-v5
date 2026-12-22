@@ -537,6 +537,7 @@ export function handleCalendarClick(ce, action, target) {
             return true;
         }
         case 'cal-open-event':
+            cal.quoteDraft = null;
             cal.drawer = { kind: 'session', dateKey: ds.date, typeId: ds.type, start: ds.start || null, from: drawerOrigin(cal, target) };
             cal.picker = null; cal.editHours = null; cal.removeConfirm = null;
             cal.addCustomer = null; cal.cancelOrderConfirm = null;
@@ -581,6 +582,7 @@ export function handleCalendarClick(ce, action, target) {
             return true;
         }
         case 'cal-close-drawer':
+            cal.quoteDraft = null;
             cal.drawer = null;
             cal.drawerX = 0;
             cal.addCustomer = null;
@@ -620,6 +622,15 @@ export function handleCalendarClick(ce, action, target) {
                 runOp(ce, 'assign', ev.dateKey, { workshopTypeIds: [ev.typeId], sessionStart: ev.start, employeeId: toId, workType },
                     'calendarAssign', `${empName(cal, toId)} שובץ/ה ל${ev.name}`);
             }
+            return true;
+        }
+        case 'cal-quote-save-notes': {
+            const ev = currentEvent(cal);
+            if (!ev?.quote) return true;
+            const notes = (ce.querySelector('#scQuoteNotes')?.value || '').trim();
+            const visible = !!ce.querySelector('#scQuoteNotesVisible')?.checked;
+            cal.quoteDraft = null;
+            runOp(ce, 'quoteNotes', ev.dateKey, { eventId: ev.id, notes, visible }, 'calendarQuoteNotes', 'ההערות נשמרו');
             return true;
         }
         case 'cal-quote-pick': {
@@ -981,6 +992,15 @@ export function handleCalendarChange(ce, input) {
     if (action === 'cal-filter-state') {
         cal.filters[input.dataset.key] = input.value || '';
         rerender(ce);
+        return true;
+    }
+    if (action === 'cal-quote-notes') {
+        // Keeps unsaved text/toggle across drawer repaints.
+        cal.quoteDraft = {
+            id: cal.drawer?.typeId,
+            notes: ce.querySelector('#scQuoteNotes')?.value || '',
+            visible: !!ce.querySelector('#scQuoteNotesVisible')?.checked,
+        };
         return true;
     }
     if (action === 'cal-notify') {

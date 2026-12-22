@@ -102,7 +102,7 @@ import {
     approveRescheduleRequest,
     rejectRescheduleRequest,
 } from 'backend/rescheduleService.web.js';
-import { getScheduleRange, adminUpdateShiftHours, scheduleAssignQuoteStaff } from 'backend/scheduleCalendarService.web.js';
+import { getScheduleRange, adminUpdateShiftHours, scheduleAssignQuoteStaff, scheduleSaveQuoteNotes } from 'backend/scheduleCalendarService.web.js';
 import {
     getManualSessionPricing,
     createManualWorkshopOrder,
@@ -438,6 +438,8 @@ async function handleCalendarAction(portalEl, type, payload) {
             return runCalendarMutation(portalEl, type, p, () => scheduleAssignQuoteStaff(p.eventId, p.employeeId, true));
         case 'calendarQuoteRemove':
             return runCalendarMutation(portalEl, type, p, () => scheduleAssignQuoteStaff(p.eventId, p.employeeId, false));
+        case 'calendarQuoteNotes':
+            return runCalendarMutation(portalEl, type, p, () => scheduleSaveQuoteNotes(p.eventId, p.notes, p.visible));
         case 'calendarDayFlags':
             return runCalendarMutation(portalEl, type, p, () => updateDayFlags(p.dateKey, p.flags));
         case 'calendarHolidayMode':

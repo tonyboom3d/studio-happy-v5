@@ -333,6 +333,11 @@ export function applyOp(cal, op) {
     const dk = op.dateKey;
     const st = cal.cache.settings;
     switch (op.kind) {
+        case 'quoteNotes': {
+            const q = (cal.cache.privateEvents || []).find((e) => e.id === p.eventId);
+            if (q) { q.quoteNotes = p.notes; q.notesVisible = p.visible; }
+            break;
+        }
         case 'quoteAssign':
             applyQuoteAssign(cal, p.eventId, p.employeeId, true);
             break;

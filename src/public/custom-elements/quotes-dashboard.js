@@ -817,7 +817,7 @@ class QuotesDashboard extends HTMLElement {
         if (!locked && d.eventDate && d.eventDate < ilToday() && d.eventDate !== originalDate) { await this.fail('לא ניתן לבחור תאריך שעבר'); return false; }
         if (!locked && d.hasDeposit && !(Number(d.depositValue) > 0)) { this.s.tab = 'pricing'; await this.fail('יש להזין סכום מקדמה, או לכבות את המקדמה'); return false; }
         const patch = locked
-            ? { notes: d.notes || '' }
+            ? { notes: d.notes || '', notesVisibleToStaff: !!d.notesVisibleToStaff }
             : {
                 customerName: d.customerName, customerEmail: d.customerEmail, customerPhone: d.customerPhone, companyName: d.companyName,
                 eventType: d.eventType === 'birthday' ? 'birthday' : 'event',
@@ -827,7 +827,7 @@ class QuotesDashboard extends HTMLElement {
                 requiredInstructors: num(d.requiredInstructors) ?? 0, extras: d.extras, basePrice: num(d.basePrice) ?? 0,
                 priceOverride: num(d.priceOverride), depositType: d.depositType, depositValue: d.hasDeposit ? num(d.depositValue) ?? 0 : 0,
                 balanceDueDate: d.balanceDueDate || null, expiresAt: d.expiresAt || null,
-                allowOnlinePayment: !!d.allowOnlinePayment, allowBankTransfer: !!d.allowBankTransfer, notes: d.notes || '',
+                allowOnlinePayment: !!d.allowOnlinePayment, allowBankTransfer: !!d.allowBankTransfer, notes: d.notes || '', notesVisibleToStaff: !!d.notesVisibleToStaff,
                 assignedStaffIds: d.assignedStaffIds || [], templateId: d.templateId || '',
                 venueMode: d.venueMode === 'outside' ? 'outside' : 'studio',
                 ...(d.venueMode === 'outside' ? {
@@ -1511,7 +1511,7 @@ class QuotesDashboard extends HTMLElement {
             return `<ul class="chg">${ch.map((c) => `<li><b>${esc(c.label)}:</b> ${c.text ? esc(c.text) : `מ-${esc(c.from)} ל-${esc(c.to)}`}</li>`).join('')}</ul>`;
         };
         const log = dt.log.map((l) => `<li><span>${L.actor[l.actorType] || ''}</span><div><b>${esc(L.action[l.action] || l.action)}</b> <span class="sub">${esc(l.actorName || '')} · ${dmyTime(l._createdDate)}</span>${logDetail(l)}</div></li>`).join('') || '<li class="sub">אין פעולות</li>';
-        return pane('📝 הערות פנימיות', `<textarea rows="4" data-f="notes" placeholder="הערות לצוות (לא מוצגות ללקוח)">${esc(d.notes || '')}</textarea>`)
+        return pane('📝 הערות פנימיות', `<textarea rows="4" data-f="notes" placeholder="הערות לצוות (לא מוצגות ללקוח)">${esc(d.notes || '')}</textarea>${paySwitch('notesVisibleToStaff', 'להציג לעובדים המשובצים', 'העובדים ששובצו לאירוע יראו את ההערות', d, '')}`)
             + pane('🕘 היסטוריית פעולות', `<ul class="tl">${log}</ul>`);
     }
 

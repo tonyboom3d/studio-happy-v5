@@ -26,7 +26,7 @@ const EDITABLE_FIELDS = [
     'customerName', 'customerEmail', 'customerPhone', 'companyName', 'companyRole', 'eventLocation', 'eventAddress',
     'participants', 'adults', 'eventDate', 'eventStartTime', 'eventEndTime', 'workshopId', 'requestedWorkshop', 'workshopClosed',
     'requiredInstructors', 'extras', 'basePrice', 'priceOverride', 'depositType', 'depositValue', 'eventType',
-    'balanceDueDate', 'expiresAt', 'allowOnlinePayment', 'allowBankTransfer', 'notes', 'assignedStaffIds', 'templateId',
+    'balanceDueDate', 'expiresAt', 'allowOnlinePayment', 'allowBankTransfer', 'notes', 'notesVisibleToStaff', 'assignedStaffIds', 'templateId',
     ...VENUE_FIELDS,
 ];
 
@@ -73,7 +73,7 @@ export const updateQuote = webMethod(Permissions.Admin, async (quoteId, patch = 
 
     const locked = LOCKED_STATUSES.includes(quote.status);
     let allowedKeys = locked ? SIGNED_EDITABLE_FIELDS : EDITABLE_FIELDS;
-    if (quote.status === 'cancelled') allowedKeys = ['notes'];
+    if (quote.status === 'cancelled') allowedKeys = ['notes', 'notesVisibleToStaff'];
     const changes = pick(patch, allowedKeys);
     if (!Object.keys(changes).length) return { quote, changed: [] };
 

@@ -288,6 +288,7 @@ function mapCalendarQuote(quote, staffNames, attach = null) {
                 company: quote.companyName || '',
                 extras: (quote.extras || []).map((e) => e.title || e.name).filter(Boolean).join(', '),
                 systemNotes: quote.notes || '',
+                notesVisibleToStaff: !!quote.notesVisibleToStaff,
                 total: Number(quote.totalAmount) || 0,
                 deposit: Number(quote.depositAmount) || 0,
                 balance: Number(quote.balanceAmount) || 0,
@@ -326,7 +327,9 @@ function hideQuoteCosts(order) {
     delete details.deposit;
     delete details.balance;
     delete details.paid;
-    return { ...order, quoteDetails: details };
+    if (details.notesVisibleToStaff) return { ...order, quoteDetails: details };
+    details.systemNotes = '';
+    return { ...order, notes: '', quoteDetails: details };
 }
 
 async function quoteStaffNameMap(quotes) {

@@ -49,6 +49,10 @@ function mapEvent(q) {
         children: kids,
         people: kids + adults,
         required: Number(q.requiredInstructors) || 0,
+        workshop: q.requestedWorkshop || '',
+        quoteNotes: q.notes || '',
+        notesVisible: !!q.notesVisibleToStaff,
+        customerNotes: q.customerNotes || '',
         assignedIds: q.assignedStaffIds || [],
     };
 }

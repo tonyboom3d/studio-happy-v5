@@ -302,10 +302,24 @@ function renderQuoteStaff(cal, ev) {
         ${cal.picker ? renderPicker(cal, ev) : `<div><button type="button" class="sc-btn primary" data-action="cal-picker-open">+ הוספת עובד/ת</button></div>`}`;
 }
 
+function renderQuoteNotes(cal, ev) {
+    const q = ev.quote;
+    const draft = cal.quoteDraft?.id === ev.id ? cal.quoteDraft : null;
+    const notes = draft ? draft.notes : (q.quoteNotes || '');
+    const visible = draft ? draft.visible : !!q.notesVisible;
+    return `${q.customerNotes ? `<div class="sc-row"><div class="sc-row-main"><b>הערות לקוח</b><div class="sc-row-sub">${esc(q.customerNotes)}</div></div></div>` : ''}
+        <div class="sc-field"><label for="scQuoteNotes">הערות להצעת המחיר</label>
+            <textarea id="scQuoteNotes" rows="3" maxlength="2000" data-action="cal-quote-notes" style="width:100%;box-sizing:border-box" placeholder="אין הערות — אפשר להוסיף">${esc(notes)}</textarea>
+        </div>
+        <label class="sc-check"><input type="checkbox" id="scQuoteNotesVisible" data-action="cal-quote-notes" ${visible ? 'checked' : ''}> להציג את ההערות לעובדים המשובצים</label>
+        <div><button type="button" class="sc-btn sm" data-action="cal-quote-save-notes">שמירת הערות</button></div>`;
+}
+
 function renderQuoteDrawer(cal, ev) {
     const q = ev.quote;
     const st = eventStaffState(cal, ev);
     const rows = [
+        ['סדנה', q.workshop || 'לא נבחרה'],
         ['מיקום', q.outside ? 'מחוץ לסטודיו' : 'בסטודיו'],
         ['כתובת', q.address],
         ['הערות לכתובת', q.notes],
@@ -327,6 +341,7 @@ function renderQuoteDrawer(cal, ev) {
             ${q.outside ? '<div class="sc-banner note">מחוץ לסטודיו</div>' : ''}
             ${rows}
             ${renderQuoteStaff(cal, ev)}
+            ${renderQuoteNotes(cal, ev)}
         </div>
         <div class="sc-dr-foot">
             <label class="sc-check"><input type="checkbox" data-action="cal-notify" ${cal.notify ? 'checked' : ''}> שליחת עדכון וואטסאפ לעובדים</label>

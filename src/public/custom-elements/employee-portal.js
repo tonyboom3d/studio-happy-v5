@@ -3099,11 +3099,15 @@ class EmployeePortal extends HTMLElement {
         const notesRow = order.customerNotes
             ? `<div class="ep-ws-detail-row"><b>הערות לקוח</b><span>${escapeHtml(order.customerNotes)}</span></div>`
             : '';
+        const staffNotesRow = order.staffNotes
+            ? `<div class="ep-ws-detail-row"><b>הערות לצוות</b><span style="white-space:pre-wrap">${escapeHtml(order.staffNotes)}</span></div>`
+            : '';
         return `<div class="ep-ws-order-block">
             <div class="ep-ws-detail-row ep-ws-customer-line"><b>לקוח/ה</b><span>${escapeHtml(name)} <span aria-hidden="true">|</span> ${phoneHtml}</span></div>
             <div class="ep-ws-detail-row"><b>כמות משתתפים</b><span>${order.quantity || 0} ${escapeHtml(breakdown)}</span></div>
             ${this._renderSketchGallery(order)}
             ${notesRow}
+            ${staffNotesRow}
         </div>`;
     }
 

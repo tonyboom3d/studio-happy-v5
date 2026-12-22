@@ -9,7 +9,7 @@ const LABELS = {
     eventStartTime: 'שעת התחלה', eventEndTime: 'שעת סיום', requestedWorkshop: 'סדנאות', workshopClosed: 'סדנה סגורה', requiredInstructors: 'מדריכים נדרשים',
     basePrice: 'מחיר סדנה לילד', priceOverride: 'סכום מלא מותאם', depositType: 'סוג מקדמה', depositValue: 'ערך מקדמה',
     balanceDueDate: 'מועד תשלום יתרה', expiresAt: 'תוקף ההצעה', allowOnlinePayment: 'תשלום מקוון',
-    allowBankTransfer: 'העברה בנקאית', notes: 'הערות פנימיות', extras: 'תוספות', assignedStaffIds: 'צוות משובץ',
+    allowBankTransfer: 'העברה בנקאית', notes: 'הערות פנימיות', notesVisibleToStaff: 'הערות מוצגות לעובדים', extras: 'תוספות', assignedStaffIds: 'צוות משובץ',
     workshopId: 'סדנה', totalAmount: 'סה"כ', templateId: 'תבנית חוזה', eventType: 'סוג אירוע',
     venueMode: 'מיקום האירוע', venueType: 'סוג המקום', venueFloor: 'קומה', venueApartment: 'דירה / משרד', venueNotes: 'הערות לכתובת',
     venueContactName: 'איש קשר במקום', venueContactPhone: 'טלפון איש קשר',

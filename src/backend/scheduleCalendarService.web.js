@@ -156,3 +156,18 @@ export const scheduleAssignQuoteStaff = webMethod(Permissions.SiteMember, async 
 
     return { ok: true, eventId, assignedStaffIds: saved.assignedStaffIds || [] };
 });
+
+/** Manager edits a quote's notes and whether assigned staff can see them. */
+export const scheduleSaveQuoteNotes = webMethod(Permissions.SiteMember, async (eventId, notes, visible) => {
+    const { role } = await assertEmployeeAccess('manageScheduling');
+    const quoteId = String(eventId || '').replace(/^quote:/, '');
+    const quote = quoteId ? await wixData.get('Quotes', quoteId, SA).catch(() => null) : null;
+    if (!quote) throw new Error('NOT_FOUND: האירוע לא נמצא.');
+
+    const next = { ...quote, notes: String(notes || '').trim().slice(0, 2000), notesVisibleToStaff: !!visible };
+    const saved = await wixData.update('Quotes', next, SA);
+
+    const diff = await diffQuote(quote, saved, ['notes', 'notesVisibleToStaff']).catch(() => []);
+    if (diff.length) await writeQuoteLog(quoteId, 'quote_updated', { changes: diff }, { type: 'staff', name: role?.displayName || 'לוח שיבוץ', userId: '' });
+    return { ok: true, eventId };
+});

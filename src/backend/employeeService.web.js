@@ -390,6 +390,7 @@ async function loadScheduledQuoteWorkshops(scheduledSubmissions, employeeId) {
                 children: Number(q.participants) || 0,
                 quantity: (Number(q.adults) || 0) + (Number(q.participants) || 0),
                 customerNotes: q.customerNotes || '',
+                staffNotes: q.notesVisibleToStaff ? (q.notes || '') : '',
                 participants: [],
                 sketches: [],
                 source: q.eventType === 'birthday' ? 'quote-birthday' : 'quote-event',

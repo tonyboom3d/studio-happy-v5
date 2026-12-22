@@ -320,11 +320,25 @@ function toggleList(list, value, on) {
     return next;
 }
 
+function applyQuoteAssign(cal, eventId, employeeId, add) {
+    const q = (cal.cache.privateEvents || []).find((e) => e.id === eventId);
+    if (!q) return;
+    const ids = new Set(q.assignedIds || []);
+    if (add) ids.add(employeeId); else ids.delete(employeeId);
+    q.assignedIds = [...ids];
+}
+
 export function applyOp(cal, op) {
     const p = op.payload || {};
     const dk = op.dateKey;
     const st = cal.cache.settings;
     switch (op.kind) {
+        case 'quoteAssign':
+            applyQuoteAssign(cal, p.eventId, p.employeeId, true);
+            break;
+        case 'quoteRemove':
+            applyQuoteAssign(cal, p.eventId, p.employeeId, false);
+            break;
         case 'assign':
             applyAssign(cal, dk, p.workshopTypeIds || [], p.employeeId, p.workType, op.id, p.sessionStart);
             break;
@@ -371,7 +385,7 @@ export function beginOp(cal, kind, dateKey, payload) {
     const c = cal.cache;
     const op = {
         id, kind, dateKey, payload,
-        snapshot: { day: clone(c.days[dateKey]), subs: clone(c.subsByDate[dateKey]), settings: clone(c.settings) },
+        snapshot: { day: clone(c.days[dateKey]), subs: clone(c.subsByDate[dateKey]), settings: clone(c.settings), privateEvents: clone(c.privateEvents) },
     };
     cal.ops[id] = op;
     applyOp(cal, op);
@@ -392,6 +406,7 @@ export function rollbackOp(cal, opId) {
     if (op.snapshot.day !== undefined) c.days[op.dateKey] = op.snapshot.day;
     if (op.snapshot.subs !== undefined) c.subsByDate[op.dateKey] = op.snapshot.subs;
     c.settings = op.snapshot.settings;
+    if (op.snapshot.privateEvents !== undefined) c.privateEvents = op.snapshot.privateEvents;
     for (const other of Object.values(cal.ops)) applyOp(cal, other);
     return op;
 }

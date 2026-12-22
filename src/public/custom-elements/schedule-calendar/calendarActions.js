@@ -622,6 +622,20 @@ export function handleCalendarClick(ce, action, target) {
             }
             return true;
         }
+        case 'cal-quote-pick': {
+            const ev = currentEvent(cal);
+            if (!ev?.quote || !cal.picker) return true;
+            runOp(ce, 'quoteAssign', ev.dateKey, { eventId: ev.id, employeeId: ds.emp },
+                'calendarQuoteAssign', `${empName(cal, ds.emp)} שובץ/ה ל${ev.name}`);
+            return true;
+        }
+        case 'cal-quote-remove': {
+            const ev = currentEvent(cal);
+            if (!ev?.quote) return true;
+            runOp(ce, 'quoteRemove', ev.dateKey, { eventId: ev.id, employeeId: ds.emp },
+                'calendarQuoteRemove', `${empName(cal, ds.emp)} הוסר/ה מ${ev.name}`);
+            return true;
+        }
         case 'cal-remove-ask':
             cal.removeConfirm = ds.emp;
             cal.picker = null;

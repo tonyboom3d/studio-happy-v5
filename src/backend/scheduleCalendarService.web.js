@@ -11,6 +11,9 @@ import { loadVacationsOverlappingRange, VACATION_STATUS } from 'backend/vacation
 import { TUFTING_SERVICE_IDS } from 'backend/sketchEditingPolicy.js';
 import { shapeBoardDays } from 'backend/scheduleDayShape.js';
 import { listScheduleQuoteEvents } from 'backend/quoteScheduleEvents.js';
+import { diffQuote } from 'backend/quoteDiff.js';
+import { writeQuoteLog } from 'backend/quoteLog.js';
+import { syncStaffNotifications } from 'backend/quoteStaffNotify.js';
 
 const SA = { suppressAuth: true };
 const MAX_RANGE_DAYS = 42;
@@ -130,4 +133,26 @@ export const adminUpdateShiftHours = webMethod(Permissions.SiteMember, async (su
     const dateKey = toDateKey(sub.date);
     await publishSchedulingUpdate('shift-hours', { dateKey, submissionId });
     return { ok: true, submissionId, dateKey, startTime, endTime };
+});
+
+/** Manager adds/removes one staff member from a private event (quote) shown on the schedule board. */
+export const scheduleAssignQuoteStaff = webMethod(Permissions.SiteMember, async (eventId, employeeId, add) => {
+    const { role } = await assertEmployeeAccess('manageScheduling');
+    const quoteId = String(eventId || '').replace(/^quote:/, '');
+    if (!quoteId || !employeeId) throw new Error('BAD_REQUEST: חסרים פרטים לשיבוץ.');
+
+    const quote = await wixData.get('Quotes', quoteId, SA).catch(() => null);
+    if (!quote) throw new Error('NOT_FOUND: האירוע לא נמצא.');
+    if (quote.status === 'cancelled') throw new Error('BAD_REQUEST: ההצעה בוטלה.');
+
+    const ids = new Set(quote.assignedStaffIds || []);
+    if (add) ids.add(employeeId); else ids.delete(employeeId);
+    const next = { ...quote, assignedStaffIds: [...ids] };
+    let saved = await wixData.update('Quotes', next, SA);
+
+    const diff = await diffQuote(quote, saved, ['assignedStaffIds']).catch(() => []);
+    if (diff.length) await writeQuoteLog(quoteId, 'quote_updated', { changes: diff }, { type: 'staff', name: role?.displayName || 'לוח שיבוץ', userId: '' });
+    saved = await syncStaffNotifications(saved);
+
+    return { ok: true, eventId, assignedStaffIds: saved.assignedStaffIds || [] };
 });

@@ -234,12 +234,13 @@ function renderPicker(cal, ev) {
         .map(e => ({ e, info: candidateInfo(cal, ev, e) }))
         .sort((a, b) => a.info.rank - b.info.rank || a.e.displayName.localeCompare(b.e.displayName, 'he'));
     const title = p.mode === 'swap' ? `החלפת ${esc(byId[p.fromId]?.displayName || '')} ב…` : 'הוספת עובד/ת למפגש';
+    const pickAction = ev.quote ? 'cal-quote-pick' : 'cal-pick';
     const rows = list.map(({ e, info }) => `<div class="sc-row ${info.vacation ? 'disabled' : ''}">
         ${avatar(e)}
         <div class="sc-row-main"><b>${esc(e.displayName)}</b>
-            <div class="sc-row-sub"><span class="sc-badge ${info.cls}">${esc(info.label)}</span>${info.skilled ? '' : ' <span class="sc-badge mute">ללא הכשרה לסדנה</span>'}</div>
+            <div class="sc-row-sub"><span class="sc-badge ${info.cls}">${esc(info.label)}</span>${ev.quote || info.skilled ? '' : ' <span class="sc-badge mute">ללא הכשרה לסדנה</span>'}</div>
         </div>
-        <button type="button" class="sc-btn ${info.rank === 0 ? 'primary' : ''} sm" data-action="cal-pick" data-emp="${esc(e.id)}" ${info.vacation ? 'disabled' : ''}>${p.mode === 'swap' ? 'החלפה' : 'הוספה'}</button>
+        <button type="button" class="sc-btn ${info.rank === 0 ? 'primary' : ''} sm" data-action="${pickAction}" data-emp="${esc(e.id)}" ${info.vacation ? 'disabled' : ''}>${p.mode === 'swap' ? 'החלפה' : 'הוספה'}</button>
     </div>`).join('');
     return `<div class="sc-picker">
         <div class="sc-picker-head"><span>${title}</span><button type="button" class="sc-icon-btn" style="width:24px;height:24px;font-size:14px" data-action="cal-picker-close" aria-label="סגירה">✕</button></div>
@@ -278,17 +279,38 @@ function renderStaff(cal, ev) {
         ${cal.picker ? renderPicker(cal, ev) : `<div><button type="button" class="sc-btn primary" data-action="cal-picker-open">+ הוספת עובד/ת</button></div>`}`;
 }
 
+/** Staff section for a quote/private-event drawer — same add/remove actions as a regular session, no hours/swap (no shift record to edit). */
+function renderQuoteStaff(cal, ev) {
+    const byId = empById(cal);
+    const rows = ev.assignedIds.map((id) => {
+        const emp = byId[id] || { id, displayName: 'עובד/ת' };
+        const confirming = cal.removeConfirm === id;
+        return `<div class="sc-row" style="flex-wrap:wrap">
+            ${avatar(emp)}
+            <div class="sc-row-main"><b>${esc(emp.displayName)}</b></div>
+            <div class="sc-row-actions">
+                <button type="button" class="sc-btn danger sm" data-action="cal-remove-ask" data-emp="${esc(id)}">הסרה</button>
+            </div>
+            ${confirming ? `<div class="sc-inline" style="width:100%">
+                <span style="font-size:12px">להסיר את ${esc(emp.displayName)} מהאירוע?</span>
+                <button type="button" class="sc-btn danger sm" data-action="cal-quote-remove" data-emp="${esc(id)}">הסרה</button>
+                <button type="button" class="sc-btn sm" data-action="cal-remove-cancel">ביטול</button>
+            </div>` : ''}
+        </div>`;
+    }).join('');
+    return `${rows || '<div class="sc-empty">אין עובדים משובצים</div>'}
+        ${cal.picker ? renderPicker(cal, ev) : `<div><button type="button" class="sc-btn primary" data-action="cal-picker-open">+ הוספת עובד/ת</button></div>`}`;
+}
+
 function renderQuoteDrawer(cal, ev) {
     const q = ev.quote;
-    const byId = empById(cal);
-    const names = (ev.assignedIds || []).map((id) => byId[id]?.displayName).filter(Boolean);
+    const st = eventStaffState(cal, ev);
     const rows = [
         ['מיקום', q.outside ? 'מחוץ לסטודיו' : 'בסטודיו'],
         ['כתובת', q.address],
         ['הערות לכתובת', q.notes],
         ['איש קשר', [q.contactName, q.contactPhone].filter(Boolean).join(' · ')],
         ['משתתפים', String(ev.people || 0)],
-        ['צוות', names.join(', ') || 'לא שובץ'],
     ].filter(([, v]) => v).map(([k, v]) => `<div class="sc-row"><div class="sc-row-main"><b>${esc(k)}</b><div class="sc-row-sub">${esc(v)}</div></div></div>`).join('');
     return `${drawerOpen(cal, ev.name)}
         <div class="sc-dr-head">
@@ -297,7 +319,18 @@ function renderQuoteDrawer(cal, ev) {
             <button type="button" class="sc-icon-btn" data-action="cal-close-drawer" aria-label="סגירה">✕</button>
         </div>
         <div class="sc-dr-when">${esc(fmtDayLong(ev.dateKey))}${ev.start ? ` · <span dir="ltr">${esc(ilParts(ev.start).hm)}${ev.end ? `–${esc(ilParts(ev.end).hm)}` : ''}</span>` : ''}</div>
-        <div class="sc-dr-body">${q.outside ? '<div class="sc-banner note">מחוץ לסטודיו</div>' : ''}${rows}</div>
+        <div class="sc-dr-stats">
+            <div class="sc-stat"><span>משתתפים</span><b>${ev.people || 0}</b></div>
+            <div class="sc-stat ${st.missing ? 'warn' : (ev.required ? 'ok' : '')}"><span>צוות</span><b>${st.assigned}${ev.required ? `/${ev.required}` : ''}</b></div>
+        </div>
+        <div class="sc-dr-body">
+            ${q.outside ? '<div class="sc-banner note">מחוץ לסטודיו</div>' : ''}
+            ${rows}
+            ${renderQuoteStaff(cal, ev)}
+        </div>
+        <div class="sc-dr-foot">
+            <label class="sc-check"><input type="checkbox" data-action="cal-notify" ${cal.notify ? 'checked' : ''}> שליחת עדכון וואטסאפ לעובדים</label>
+        </div>
     </aside>`;
 }
 

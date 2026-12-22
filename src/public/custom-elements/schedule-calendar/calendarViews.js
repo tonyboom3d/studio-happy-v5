@@ -204,15 +204,20 @@ function renderEventBlock(cal, ev, startHour, byId) {
     const sel = d?.kind === 'session' && d.dateKey === ev.dateKey && d.typeId === ev.typeId && (d.start || '') === (ev.start || '');
     const warnTip = [st.missing ? `חסר צוות (${st.assigned}/${ev.required})` : '', st.hoursIssue ? 'שעות משמרת לא מכסות את הסדנה' : ''].filter(Boolean).join(' · ');
     const time = `${ilParts(ev.start).hm}${ev.end ? `–${ilParts(ev.end).hm}` : ''}`;
-    return `<button type="button" class="sc-ev ${sel ? 'sel' : ''}" data-action="cal-open-event" data-date="${ev.dateKey}" data-type="${esc(ev.typeId)}" data-start="${esc(ev.start || '')}"
-        style="top:${top}px;height:${height}px;inset-inline-start:calc(${(ev.col || 0) * 100 / cols}% + 2px);width:calc(${100 / cols}% - 4px);${evStyle(cal, ev)}"
-        title="${esc(`${chipName(ev)} · ${time}`)}">
-        <span class="sc-ev-title">${noteBadge(cal, ev.dateKey)}${warnTip ? `<span class="sc-ev-warn" title="${esc(warnTip)}">!</span>` : ''}<span style="overflow:hidden;text-overflow:ellipsis">${esc(eventTitle(ev))}</span></span>
+    const box = `top:${top}px;height:${height}px;inset-inline-start:calc(${(ev.col || 0) * 100 / cols}% + 2px);width:calc(${100 / cols}% - 4px);${evStyle(cal, ev)}`;
+    const open = `data-date="${ev.dateKey}" data-type="${esc(ev.typeId)}" data-start="${esc(ev.start || '')}"`;
+    const body = `<span class="sc-ev-title">${noteBadge(cal, ev.dateKey)}${warnTip ? `<span class="sc-ev-warn" title="${esc(warnTip)}">!</span>` : ''}<span style="overflow:hidden;text-overflow:ellipsis">${esc(eventTitle(ev))}</span></span>
         ${quoteWorkshop(ev) ? `<span class="sc-ev-line"><b>${esc(quoteWorkshop(ev))}</b></span>` : ''}
         <span class="sc-ev-line">${cap.total != null ? `${cap.booked}/${cap.total} משתתפים` : `${cap.booked} משתתפים`}</span>
         <span class="sc-ev-line">${names.length ? `עם ${esc(names.join(', '))}` : '<b>ללא צוות</b>'}${ev.required ? ` · ${st.assigned}/${ev.required}` : ''}</span>
-        <span class="sc-ev-line" style="opacity:.75">${esc(time)}</span>
-    </button>`;
+        <span class="sc-ev-line" style="opacity:.75">${esc(time)}</span>`;
+    if (!ev.quote) {
+        return `<button type="button" class="sc-ev ${sel ? 'sel' : ''}" data-action="cal-open-event" ${open} style="${box}" title="${esc(`${chipName(ev)} · ${time}`)}">${body}</button>`;
+    }
+    return `<div class="sc-ev quote ${sel ? 'sel' : ''}" data-date="${ev.dateKey}" data-type="${esc(ev.typeId)}" data-start="${esc(ev.start || '')}" style="${box}" title="${esc(`${chipName(ev)} · ${time}`)}">
+        <button type="button" class="sc-ev-hit" data-action="cal-open-event" ${open}>${body}</button>
+        ${height >= 52 ? `<button type="button" class="sc-ev-more" data-action="cal-quote-details" ${open}>פרטים</button>` : ''}
+    </div>`;
 }
 
 function manualShiftChips(cal, k, byId) {
@@ -254,7 +259,10 @@ function renderTimeGrid(cal, view) {
 
     const allDayCells = keys.map(k => [
         ...events.filter(e => e.allDay && e.dateKey === k && (e.quote || cal.filters.showUnattached)).map(ev => {
-            return `<button type="button" class="sc-chip sc-chip-ev" style="${evStyle(cal, ev)}" data-action="cal-open-event" data-date="${k}" data-type="${esc(ev.typeId)}" data-start="">${esc(chipName(ev))}</button>`;
+            const chip = `<button type="button" class="sc-chip sc-chip-ev" style="${evStyle(cal, ev)}" data-action="cal-open-event" data-date="${k}" data-type="${esc(ev.typeId)}" data-start="">${esc(chipName(ev))}</button>`;
+            return ev.quote
+                ? `<div class="sc-chip-row">${chip}<button type="button" class="sc-chip-more" data-action="cal-quote-details" data-date="${k}" data-type="${esc(ev.typeId)}" data-start="">פרטים</button></div>`
+                : chip;
         }),
         ...manualShiftChips(cal, k, byId),
         ...vacationChips(cal, k, byId),
@@ -313,9 +321,12 @@ function renderMonth(cal) {
         const extraChips = [...manualShiftChips(cal, k, byId), ...vacationChips(cal, k, byId)];
         const evChips = dayEvents.map(ev => {
             const st = eventStaffState(cal, ev);
-            return `<button type="button" class="sc-mchip" style="${evStyle(cal, ev)}" data-action="cal-open-event" data-date="${k}" data-type="${esc(ev.typeId)}" data-start="${esc(ev.start || '')}" title="${esc(chipName(ev))}">
+            const chip = `<button type="button" class="sc-mchip" style="${evStyle(cal, ev)}" data-action="cal-open-event" data-date="${k}" data-type="${esc(ev.typeId)}" data-start="${esc(ev.start || '')}" title="${esc(chipName(ev))}">
                 ${noteBadge(cal, k)}${st.missing || st.hoursIssue ? '<span class="sc-ev-warn">!</span>' : ''}${ev.start ? `<span class="t">${ilParts(ev.start).hm}</span>` : ''}<span class="n">${esc(chipName(ev))}</span>
             </button>`;
+            return ev.quote
+                ? `<div class="sc-chip-row">${chip}<button type="button" class="sc-chip-more" data-action="cal-quote-details" data-date="${k}" data-type="${esc(ev.typeId)}" data-start="${esc(ev.start || '')}">פרטים</button></div>`
+                : chip;
         });
         const allChips = [...evChips, ...extraChips];
         const chips = allChips.slice(0, MONTH_CHIPS).join('');

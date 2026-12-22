@@ -340,6 +340,7 @@ function renderQuoteDrawer(cal, ev) {
             <div class="sc-stat ${st.missing ? 'warn' : (ev.required ? 'ok' : '')}"><span>צוות</span><b>${st.assigned}${ev.required ? `/${ev.required}` : ''}</b></div>
         </div>
         <div class="sc-dr-body">
+            <button type="button" class="sc-btn primary" data-action="cal-quote-details" data-date="${esc(ev.dateKey)}" data-type="${esc(ev.typeId)}" data-start="${esc(ev.start || '')}">כל פרטי האירוע</button>
             ${q.outside ? '<div class="sc-banner note">מחוץ לסטודיו</div>' : ''}
             ${rows}
             ${renderQuoteStaff(cal, ev)}
@@ -456,12 +457,15 @@ function renderDayDrawer(cal) {
     const evRows = events.map(ev => {
         const col = colorForType(ev.typeId, cal.cache.workshopTypes);
         const st = eventStaffState(cal, ev);
-        return `<button type="button" class="sc-ev-list-item" data-action="cal-open-event" data-date="${dateKey}" data-type="${esc(ev.typeId)}" data-start="${esc(ev.start || '')}">
-            <span class="sc-swatch" style="background:${col.border};width:12px;height:12px"></span>
-            <span class="time">${esc(timeText(ev))}</span>
-            <span style="flex:1">${esc(dutiesEmoji(ev.duties))} ${esc(ev.name)}</span>
-            <span class="sc-badge ${st.missing ? 'warn' : 'ok'}">צוות ${st.assigned}${ev.required ? `/${ev.required}` : ''}</span>
-        </button>`;
+        return `<div class="sc-ev-list-item">
+            <button type="button" class="sc-ev-list-open" data-action="cal-open-event" data-date="${dateKey}" data-type="${esc(ev.typeId)}" data-start="${esc(ev.start || '')}">
+                <span class="sc-swatch" style="background:${col.border};width:12px;height:12px"></span>
+                <span class="time">${esc(timeText(ev))}</span>
+                <span style="flex:1">${esc(dutiesEmoji(ev.duties))} ${esc(ev.name)}</span>
+                <span class="sc-badge ${st.missing ? 'warn' : 'ok'}">צוות ${st.assigned}${ev.required ? `/${ev.required}` : ''}</span>
+            </button>
+            ${ev.quote ? `<button type="button" class="sc-btn sm" data-action="cal-quote-details" data-date="${dateKey}" data-type="${esc(ev.typeId)}" data-start="${esc(ev.start || '')}">פרטים</button>` : ''}
+        </div>`;
     }).join('');
 
     const staffRows = subs.map(s => {

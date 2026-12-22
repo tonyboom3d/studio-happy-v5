@@ -60,6 +60,34 @@ function mapEvent(q, catalog) {
         // Catalog add-ons on this event; the client resolves duties from these + assignedIds.
         addons: effectiveDuties(q.extras, [], {}, catalog).map(({ id, title, emoji, trainedIds }) => ({ id, title, emoji, trainedIds })),
         duties: q.staffDuties || {},
+        details: {
+            quoteNumber: q.quoteNumber || '',
+            customerName: q.customerName || '',
+            customerPhone: q.customerPhone || '',
+            customerEmail: q.customerEmail || '',
+            companyName: q.companyName || '',
+            companyRole: q.companyRole || '',
+            eventType: birthday ? 'יום הולדת' : 'אירוע',
+            workshopClosed: !!q.workshopClosed,
+            status: q.status || '',
+            signatureStatus: q.signatureStatus || '',
+            paymentStatus: q.paymentStatus || '',
+            paymentMethod: q.selectedPaymentMethod || '',
+            totalAmount: Number(q.totalAmount) || 0,
+            depositAmount: Number(q.depositAmount) || 0,
+            balanceAmount: Number(q.balanceAmount) || 0,
+            paidAmount: Number(q.paidAmount) || 0,
+            venueType: q.venueType || '',
+            venueFloor: q.venueFloor || '',
+            venueApartment: q.venueApartment || '',
+            venueNotes: q.venueNotes || '',
+            eventAddress: q.eventAddress || '',
+            eventLocation: q.eventLocation || '',
+            extras: (q.extras || []).map((x) => ({
+                title: x.title || x.name || '',
+                emoji: catalog.find((a) => a.id === x.id)?.emoji || '',
+            })).filter((x) => x.title),
+        },
     };
 }
 

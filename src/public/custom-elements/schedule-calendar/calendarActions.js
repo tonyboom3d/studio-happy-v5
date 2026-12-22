@@ -9,6 +9,7 @@ import {
 } from './calendarStore.js';
 import { renderCalendarBody, esc } from './calendarViews.js';
 import { renderDrawer, groupsKey } from './calendarDrawer.js';
+import { renderQuotePopup, QUOTE_POPUP_CARDS } from './calendarQuotePopup.js';
 import { createInitialAddCustomerState, syncAddCustomerInputs, renderContactListInner } from './calendarAddCustomer.js';
 
 function updateContactList(ce) {
@@ -59,7 +60,7 @@ function renderToast(cal) {
 function renderInner(ce) {
     const cal = calState(ce);
     cal.drawerHtml = renderDrawer(ce);
-    return `${renderCalendarBody(ce)}${cal.drawerHtml}${renderToast(cal)}`;
+    return `${renderCalendarBody(ce)}${cal.drawerHtml}${renderQuotePopup(cal)}${renderToast(cal)}`;
 }
 
 export function renderScheduleCalendar(ce) {
@@ -121,12 +122,13 @@ function rerender(ce) {
     if (!root) { ce._scheduleRender(); return; }
     const snap = captureCalendarState(ce);
     for (const el of [...root.children]) {
-        if (!el.matches('.sc-drawer, .sc-toast, .sc-lightbox')) el.remove();
+        if (!el.matches('.sc-drawer, .sc-toast, .sc-lightbox, .sc-quote-pop')) el.remove();
     }
     const tpl = document.createElement('template');
     tpl.innerHTML = renderCalendarBody(ce);
     root.prepend(tpl.content);
     paintDrawer(ce);
+    paintQuotePopup(ce);
     restoreCalendarState(ce, snap);
     ensureLoaded(ce);
 }
@@ -138,8 +140,8 @@ function paintDrawer(ce, { animate = false } = {}) {
     const html = renderDrawer(ce);
     const prev = root.querySelector('.sc-drawer');
     const cal = calState(ce);
-    if (!html) { prev?.remove(); cal.drawerHtml = ''; return; }
-    if (prev && cal.drawerHtml === html && !cal.resetDrawerScroll) return;
+    if (!html) { prev?.remove(); cal.drawerHtml = ''; paintQuotePopup(ce); return; }
+    if (prev && cal.drawerHtml === html && !cal.resetDrawerScroll) { paintQuotePopup(ce); return; }
     cal.drawerHtml = html;
     const top = prev?.querySelector('.sc-dr-body')?.scrollTop ?? 0;
     const tpl = document.createElement('template');
@@ -151,6 +153,15 @@ function paintDrawer(ce, { animate = false } = {}) {
     const body = next.querySelector('.sc-dr-body');
     if (body && !animate && !cal.resetDrawerScroll) body.scrollTop = top;
     cal.resetDrawerScroll = false;
+    paintQuotePopup(ce);
+}
+
+function paintQuotePopup(ce) {
+    const root = ce.querySelector('#scRoot');
+    if (!root) return;
+    root.querySelector('.sc-quote-pop')?.remove();
+    const html = renderQuotePopup(calState(ce));
+    if (html) root.insertAdjacentHTML('beforeend', html);
 }
 
 export function updateCalendarDrawer(ce) {
@@ -779,7 +790,26 @@ export function handleCalendarClick(ce, action, target) {
             return true;
         case 'cal-lightbox-hold':
         case 'cal-tip':
+        case 'cal-quote-pop-hold':
             return true;
+        case 'cal-quote-details':
+            cal.quotePopup = { dateKey: ds.date, typeId: ds.type, start: ds.start || null, card: 0 };
+            paintQuotePopup(ce);
+            return true;
+        case 'cal-quote-pop-close':
+            cal.quotePopup = null;
+            ce.querySelector('#scRoot .sc-quote-pop')?.remove();
+            return true;
+        case 'cal-quote-card':
+        case 'cal-quote-card-prev':
+        case 'cal-quote-card-next': {
+            if (!cal.quotePopup) return true;
+            const cur = cal.quotePopup.card || 0;
+            const next = action === 'cal-quote-card' ? Number(ds.card) : cur + (action === 'cal-quote-card-next' ? 1 : -1);
+            cal.quotePopup.card = Math.min(Math.max(next, 0), QUOTE_POPUP_CARDS - 1);
+            paintQuotePopup(ce);
+            return true;
+        }
         case 'cal-ac-open': {
             const ev = currentEvent(cal);
             if (!ev) return true;

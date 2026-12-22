@@ -19,8 +19,13 @@ const CANDLES_SERVICE_ID_LIST = Object.values(CANDLES_SERVICE_IDS);
 const BOOKINGFLOW_IFRAME_SRC =
     'https://tonyboom3d.github.io/studio-happy-v5/?v=20261117-sketch-shapes3#/candels';
 
+// Published editor may still use the old element ID
+function getHtmlFrame() {
+    return [$w('#candelsOrderFlow'), $w('#htmlComponent1')].find((el) => typeof el.onMessage === 'function');
+}
+
 $w.onReady(function () {
-    const mainIframe = $w('#candelsOrderFlow');
+    const mainIframe = getHtmlFrame();
     if (!mainIframe) {
         console.error('[Wix][candels] #candelsOrderFlow not found on page!');
         return;

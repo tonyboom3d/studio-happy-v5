@@ -21,8 +21,13 @@ const TUFTING_SERVICE_IDS = {
     weekend: 'c1c1e799-84a9-4847-adf6-2a34480c5bfe',
 };
 
+// Published editor may still use the old element ID
+function getHtmlFrame() {
+    return [$w('#tuftingOrderFlow'), $w('#htmlComponent1')].find((el) => typeof el.onMessage === 'function');
+}
+
 $w.onReady(function () {
-    const mainIframe = $w('#tuftingOrderFlow');
+    const mainIframe = getHtmlFrame();
     if (!mainIframe) {
         console.error('[Wix] #tuftingOrderFlow not found on page!');
         return;

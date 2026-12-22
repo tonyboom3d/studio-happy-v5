@@ -140,9 +140,14 @@ function startOrderContextRefresh(iframe, workshopOrderId) {
     }, ORDER_CONTEXT_REFRESH_MS);
 }
 
+// Published editor may still use the old element ID
+function getHtmlFrame() {
+    return [$w('#thankYouPageHtml'), $w('#htmlComponent1')].find((el) => typeof el.onMessage === 'function');
+}
+
 $w.onReady(async function () {
     const thankYouPage = $w('#thankYouPage');
-    const iframe = $w('#thankYouPageHtml');
+    const iframe = getHtmlFrame();
     // GitHub Pages caches index.html. Force the sketch-shape build.
     if (iframe) {
         const current = iframe.src || '';
@@ -524,7 +529,7 @@ async function handlePostPaymentMessage(data, iframe) {
         }
 
         case 'CREATE_PARTICIPANT_GROUP': {
-            const currentUrl = $w('#thankYouPageHtml').src || '';
+            const currentUrl = getHtmlFrame().src || '';
             const created = await createParticipantGroup(data.data.orderId, data.data.group, currentUrl);
             respond({ participant: created.participant, link: created.link, token: created.token });
             break;
@@ -560,7 +565,7 @@ async function handlePostPaymentMessage(data, iframe) {
         }
 
         case 'GENERATE_PARTICIPANT_LINKS': {
-            const currentUrl = $w('#thankYouPageHtml').src || '';
+            const currentUrl = getHtmlFrame().src || '';
             const links = await generateParticipantLinks(data.data.orderId, currentUrl);
             respond({ links });
             break;

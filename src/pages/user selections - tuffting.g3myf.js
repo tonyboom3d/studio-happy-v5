@@ -104,8 +104,13 @@ async function refreshIframeContext(iframe) {
     }
 }
 
+// Published editor may still use the old element ID
+function getHtmlFrame() {
+    return [$w('#userSelectionsTufting'), $w('#htmlComponent1')].find((el) => typeof el.onMessage === 'function');
+}
+
 $w.onReady(function () {
-    const iframe = $w('#userSelectionsTufting');
+    const iframe = getHtmlFrame();
     if (iframe) {
         const current = iframe.src || '';
         const hash = current.includes('#') ? current.slice(current.indexOf('#')) : '#/order';

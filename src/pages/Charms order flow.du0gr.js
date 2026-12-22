@@ -16,8 +16,13 @@ const CHARMS_SERVICE_ID_LIST = [
 const BOOKINGFLOW_IFRAME_SRC =
     'https://tonyboom3d.github.io/studio-happy-v5/?v=20261221-charms-jewelry#/charms';
 
+// Published editor may still use the old element ID
+function getHtmlFrame() {
+    return [$w('#charmsOrderFlow'), $w('#htmlComponent1')].find((el) => typeof el.onMessage === 'function');
+}
+
 $w.onReady(function () {
-    const mainIframe = $w('#charmsOrderFlow');
+    const mainIframe = getHtmlFrame();
     if (!mainIframe) {
         console.error('[Wix][charms] #charmsOrderFlow not found on page!');
         return;

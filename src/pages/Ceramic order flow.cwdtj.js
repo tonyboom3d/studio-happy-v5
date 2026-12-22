@@ -18,8 +18,13 @@ const CERAMICS_SERVICE_ID_LIST = [
 const BOOKINGFLOW_IFRAME_SRC =
     'https://tonyboom3d.github.io/studio-happy-v5/?v=20261117-sketch-shapes3#/ceramics';
 
+// Published editor may still use the old element ID
+function getHtmlFrame() {
+    return [$w('#ceramicOrderFlow'), $w('#htmlComponent1')].find((el) => typeof el.onMessage === 'function');
+}
+
 $w.onReady(function () {
-    const mainIframe = $w('#ceramicOrderFlow');
+    const mainIframe = getHtmlFrame();
     if (!mainIframe) {
         console.error('[Wix][ceramics] #ceramicOrderFlow not found on page!');
         return;

@@ -8,7 +8,7 @@ const LABELS = {
     eventLocation: 'מיקום', eventAddress: 'כתובת', participants: 'משתתפים', adults: 'מלווים', eventDate: 'תאריך אירוע',
     eventStartTime: 'שעת התחלה', eventEndTime: 'שעת סיום', requestedWorkshop: 'סדנאות', workshopClosed: 'סדנה סגורה', requiredInstructors: 'מדריכים נדרשים',
     basePrice: 'מחיר סדנה לילד', priceOverride: 'סכום מלא מותאם', depositType: 'סוג מקדמה', depositValue: 'ערך מקדמה',
-    netTermDays: 'תנאי תשלום (שוטף +)', balanceDueDate: 'מועד תשלום יתרה', expiresAt: 'תוקף ההצעה', allowOnlinePayment: 'תשלום מקוון',
+    netTermDays: 'תנאי תשלום', balanceDueDate: 'מועד תשלום יתרה', expiresAt: 'תוקף ההצעה', allowOnlinePayment: 'תשלום מקוון',
     allowBankTransfer: 'העברה בנקאית', notes: 'הערות פנימיות', notesVisibleToStaff: 'הערות מוצגות לעובדים', extras: 'תוספות', assignedStaffIds: 'צוות משובץ',
     staffDuties: 'שיבוץ לפי תוספת', workshopId: 'סדנה', totalAmount: 'סה"כ', templateId: 'תבנית חוזה', eventType: 'סוג אירוע',
     venueMode: 'מיקום האירוע', venueType: 'סוג המקום', venueFloor: 'קומה', venueApartment: 'דירה / משרד', venueNotes: 'הערות לכתובת',
@@ -26,7 +26,7 @@ const norm = (k, v) => {
     if (k === 'extras') return JSON.stringify((v || []).map((x) => [x.id, x.title, Number(x.price) || 0]).sort());
     if (k === 'assignedStaffIds') return JSON.stringify([...(v || [])].sort());
     if (k === 'staffDuties') return JSON.stringify(Object.entries(v || {}).map(([a, ids]) => [a, [...ids].sort()]).sort());
-    if (k === 'netTermDays') return Number(v) || '';
+    if (k === 'netTermDays') return Number(v) === -1 ? 'לפי תאריך' : Number(v) || '';
     if (typeof v === 'boolean') return v;
     if (v === null || v === undefined || v === '') return '';
     return typeof v === 'number' ? v : String(v).trim();

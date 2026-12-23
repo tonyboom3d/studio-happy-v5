@@ -16,7 +16,7 @@ import { QUOTE_ITEM_PREFIX, STAGE_LABELS, nextPayment, syncPendingOnlinePayments
 import { quoteError } from 'backend/quoteErrors.js';
 import { cleanVenue, venueError, venueModeOf } from 'backend/quoteVenue.js';
 import { proofRows, mediaHttpsUrl } from 'backend/quoteMedia.js';
-import { netDays } from 'public/custom-elements/quote-terms/netTerms.js';
+import { isCustomDue, isDeferred, netDays } from 'public/custom-elements/quote-terms/netTerms.js';
 
 const SA = { suppressAuth: true, suppressHooks: true };
 const VIEW_LOG_THROTTLE_MS = 10 * 60 * 1000;
@@ -32,7 +32,7 @@ const customerActor = (q) => ({ type: 'customer', name: q.customerName || '', us
 
 function toDto(q, viewState, settings, contractHtml) {
     const showBank = ['awaiting_transfer_proof', 'awaiting_transfer_approval', 'balance_due'].includes(viewState)
-        && (q.selectedPaymentMethod === 'bank_transfer' || (netDays(q) > 0 && !!q.allowBankTransfer));
+        && (q.selectedPaymentMethod === 'bank_transfer' || (isDeferred(q) && !!q.allowBankTransfer));
     return {
         viewState,
         quoteNumber: q.quoteNumber,
@@ -64,6 +64,7 @@ function toDto(q, viewState, settings, contractHtml) {
         balanceAmount: q.balanceAmount,
         balanceDueDate: q.balanceDueDate,
         netTermDays: netDays(q),
+        payByDate: isCustomDue(q),
         expiresAt: q.expiresAt,
         paidAmount: q.paidAmount || 0,
         paymentStatus: q.paymentStatus,
@@ -121,7 +122,7 @@ export const createQuotePayment = webMethod(Permissions.Anyone, async (token) =>
     const q = await findByToken(token);
     const viewState = computeViewState(q);
     if (!['signed_choose_payment', 'balance_due'].includes(viewState)) throw new Error('STATE:אין כרגע תשלום פתוח בהצעה זו.');
-    const anyMethod = viewState === 'balance_due' && netDays(q) > 0; // net terms: method is chosen at payment time
+    const anyMethod = viewState === 'balance_due' && isDeferred(q); // deferred terms: method is chosen at payment time
     if ((!anyMethod && q.selectedPaymentMethod !== 'online') || !q.allowOnlinePayment) throw new Error('STATE:תשלום מקוון אינו זמין בהצעה זו.');
     const step = nextPayment(q, viewState);
     if (!step || !(step.amount > 0)) throw new Error('STATE:אין סכום לתשלום.');
@@ -153,7 +154,7 @@ export const submitTransferProof = webMethod(Permissions.Anyone, async (token, i
     try {
     const q = await findByToken(token);
     const viewState = computeViewState(q);
-    const payable = viewState === 'awaiting_transfer_proof' || (viewState === 'balance_due' && (q.selectedPaymentMethod === 'bank_transfer' || (netDays(q) > 0 && q.allowBankTransfer)));
+    const payable = viewState === 'awaiting_transfer_proof' || (viewState === 'balance_due' && (q.selectedPaymentMethod === 'bank_transfer' || (isDeferred(q) && q.allowBankTransfer)));
     if (!payable) throw new Error('STATE:לא ניתן להעלות אסמכתא להצעה זו כרגע.');
     const m = /^data:([\w/+.-]+);base64,([A-Za-z0-9+/=]+)$/.exec(String(input.dataUrl || ''));
     const ext = m && PROOF_MIME[m[1]];
@@ -226,7 +227,7 @@ export const signQuote = webMethod(Permissions.Anyone, async (token, input = {})
 
     const prepaid = q.paymentStatus === 'paid_full'; // admin marked it paid: signing only, no payment step
     const hasDeposit = Number(q.depositAmount) > 0 && Number(q.balanceAmount) > 0;
-    const payLater = !prepaid && netDays(q) > 0 && !hasDeposit; // net terms: nothing to pay at signing
+    const payLater = !prepaid && isDeferred(q) && !hasDeposit; // deferred terms: nothing to pay at signing
     const plan = prepaid ? 'full' : payLater ? 'net' : input.selectedPaymentPlan;
     const method = prepaid ? 'manual' : payLater ? '' : input.selectedPaymentMethod;
     if (!prepaid && !payLater) {

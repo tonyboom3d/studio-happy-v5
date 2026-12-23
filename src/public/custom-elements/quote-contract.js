@@ -216,7 +216,7 @@ class QuoteContract extends HTMLElement {
             vType: d.venueType || '', vAddress: d.eventAddress || '', vFloor: d.venueFloor || '', vApt: d.venueApartment || '', vNotes: d.venueNotes || '',
             vName: d.venueContactName || d.customerName || '', vPhone: d.venueContactPhone || d.customerPhone || '',
             name: d.customerName || '', email: d.customerEmail || '', phone: d.customerPhone || '',
-            plan: hasDep ? '' : d.netTermDays ? 'net' : 'full', method: methods.length === 1 ? methods[0] : '', approve: false,
+            plan: hasDep ? '' : d.netTermDays || d.payByDate ? 'net' : 'full', method: methods.length === 1 ? methods[0] : '', approve: false,
         };
     }
 
@@ -320,7 +320,7 @@ class QuoteContract extends HTMLElement {
     isPrepaid(d) { return d?.paymentStatus === 'paid_full' && d?.viewState === 'ready_to_sign'; }
 
     /** Net terms without a deposit: sign now, pay by the due date. */
-    isPayLater(d) { return Number(d?.netTermDays) > 0 && !(Number(d.depositAmount) > 0 && Number(d.balanceAmount) > 0); }
+    isPayLater(d) { return (Number(d?.netTermDays) > 0 || !!d?.payByDate) && !(Number(d.depositAmount) > 0 && Number(d.balanceAmount) > 0); }
 
     async sign() {
         const f = this.form;
@@ -459,7 +459,7 @@ class QuoteContract extends HTMLElement {
               ${fact('👥', 'ילדים', kids > 0 ? `${kids} ילדים` : '')}
               ${fact('🧑‍🤝‍🧑', 'מלווים', Number(d.adults) > 0 ? `${d.adults}` : '')}
               ${fact('📍', 'מיקום', place)}
-              ${fact('🗓️', 'תנאי תשלום', d.netTermDays ? `שוטף + ${d.netTermDays}` : '')}
+              ${fact('🗓️', 'תנאי תשלום', d.netTermDays ? `שוטף + ${d.netTermDays}` : d.payByDate && d.balanceDueDate ? `תשלום עד ${dmy(d.balanceDueDate)}` : '')}
               ${fact('✨', 'תוספות', extras)}
               ${fact('👤', 'שם המזמין', d.customerName)}
               ${fact('⏳', 'ההצעה בתוקף עד', d.viewState === 'ready_to_sign' ? longDate(d.expiresAt) : '')}
@@ -499,7 +499,7 @@ class QuoteContract extends HTMLElement {
                 ${this.isPrepaid(d)
         ? `<div class="fld"><div class="ok" style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:10px;font-weight:700">✅ התשלום על סך ${money(d.totalAmount)} כבר התקבל. נותר רק לחתום.</div></div>`
         : this.isPayLater(d)
-            ? `<div class="fld"><div class="note">🗓️ תנאי תשלום: <b>שוטף + ${esc(d.netTermDays)}</b>. אין תשלום בחתימה — ${money(d.totalAmount)} לתשלום עד <b>${esc(dmy(d.balanceDueDate))}</b>.</div></div>`
+            ? `<div class="fld"><div class="note">🗓️ תנאי תשלום: <b>${d.netTermDays ? `שוטף + ${esc(d.netTermDays)}` : 'תשלום במועד נדחה'}</b>. אין תשלום בחתימה — ${money(d.totalAmount)} לתשלום עד <b>${esc(dmy(d.balanceDueDate))}</b>.</div></div>`
             : `<div class="fld"><span>מסלול תשלום <i>*</i></span><div class="chips">${plans}</div></div>
                 <div class="fld"><span>אמצעי תשלום <i>*</i></span><div class="chips">${methods}</div></div>`}
                 <div class="fld"><span>חתימה דיגיטלית <i>*</i></span>
@@ -623,12 +623,12 @@ class QuoteContract extends HTMLElement {
             body = `<div class="ok">תודה! ההצעה נחתמה. נותר לבצע העברה בנקאית על סך ${money(amount)}.</div>${bank}${this.uploadBox(d, err)}${this.statusNote(d)}`;
         } else if (vs === 'awaiting_transfer_approval') {
             body = `<div class="msg" style="padding:8px"><div class="ic">⏳</div><h2>האסמכתא נשלחה לאישור</h2><p class="sub">נעדכן אותך ברגע שההעברה תאושר.</p></div>${this.statusNote(d)}${err}`;
-        } else if (vs === 'balance_due' && d.netTermDays) {
+        } else if (vs === 'balance_due' && (d.netTermDays || d.payByDate)) {
             // Net terms: the customer picks card or bank transfer at payment time.
             const paid = Number(d.paidAmount) || 0;
             const due = Math.max(0, Math.round(((Number(d.totalAmount) || 0) - paid) * 100) / 100);
             body = `<div class="ok">${paid > 0 ? `שולמה מקדמה ${money(paid)}.` : 'תודה! ההצעה נחתמה בהצלחה.'}</div>
-                <p>לתשלום <b>${money(due)}</b> בתנאי שוטף + ${esc(d.netTermDays)}, עד <b>${esc(dmy(d.balanceDueDate))}</b></p>
+                <p>לתשלום <b>${money(due)}</b> ${d.netTermDays ? `בתנאי שוטף + ${esc(d.netTermDays)}, ` : ''}עד <b>${esc(dmy(d.balanceDueDate))}</b></p>
                 ${d.allowOnlinePayment ? this.payButton(paid > 0 ? 'balance' : 'full', due) : ''}${err}
                 ${d.allowBankTransfer ? bank + this.uploadBox(d, '') + this.statusNote(d) : ''}`;
         } else if (vs === 'balance_due') {

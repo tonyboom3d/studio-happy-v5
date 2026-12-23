@@ -3,6 +3,12 @@ export const NET_TERM_OPTIONS = [30, 45, 60];
 
 export const netDays = (q) => (NET_TERM_OPTIONS.includes(Number(q?.netTermDays)) ? Number(q.netTermDays) : 0);
 
+// netTermDays = PAY_BY_DATE: pay by a manually chosen balanceDueDate (may fall after the event).
+export const PAY_BY_DATE = -1;
+export const isCustomDue = (q) => Number(q?.netTermDays) === PAY_BY_DATE;
+/** Payment is collected after signing, on the due date. */
+export const isDeferred = (q) => netDays(q) > 0 || isCustomDue(q);
+
 export const netLabel = (days) => `שוטף + ${days}`;
 
 export function netDueDate(eventDate, days) {

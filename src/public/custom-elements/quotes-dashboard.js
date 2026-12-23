@@ -4,7 +4,10 @@
 
 import { effectiveDuties, dutiesEmoji, staffEmoji } from './quote-duties/staffDuties.js';
 import { renderDutyPicker } from './quote-duties/dutyPicker.js';
-import { NET_TERM_OPTIONS, netDays, netDueDate, netLabel } from './quote-terms/netTerms.js';
+import { NET_TERM_OPTIONS, PAY_BY_DATE, netDays, netDueDate, netLabel, isCustomDue } from './quote-terms/netTerms.js';
+
+// Deposit quotes always have a balance date; 0 = everything at signing.
+const dueMode = (d) => netDays(d) || (isCustomDue(d) || d.hasDeposit ? PAY_BY_DATE : 0);
 
 const TAG = 'quotes-dashboard';
 const T0 = performance.now();
@@ -638,7 +641,11 @@ class QuotesDashboard extends HTMLElement {
             return this.render();
         }
         if (t.dataset.f === 'venueType') return this.render();
-        if (t.dataset.f === 'netTermDays') { q.balanceDueDate = ''; return this.render(); } // net terms: the server computes the date
+        if (t.dataset.f === 'netTermDays') {
+            q.balanceDueDate = '';
+            if (isCustomDue(q)) this.calState().target = 'balanceDueDate';
+            return this.render();
+        }
         if (t.dataset.f === 'hasDeposit') {
             if (q.hasDeposit && !(Number(q.depositValue) > 0)) { q.depositType = 'percent'; q.depositValue = 30; }
             return this.render();
@@ -813,10 +820,10 @@ class QuotesDashboard extends HTMLElement {
         if (this.isLocked() || !day || day < ilToday()) return;
         const d = this.s.detail.draft;
         const c = this.calState();
-        if (c.target !== 'eventDate' && d.eventDate && day > d.eventDate) return this.fail('התאריך חייב להיות עד יום האירוע');
+        if (c.target === 'expiresAt' && d.eventDate && day > d.eventDate) return this.fail('התאריך חייב להיות עד יום האירוע');
         d[c.target] = day;
         if (c.target === 'eventDate') {
-            const reset = ['balanceDueDate', 'expiresAt'].filter((k) => d[k] && d[k] > day);
+            const reset = (dueMode(d) === PAY_BY_DATE ? ['expiresAt'] : ['balanceDueDate', 'expiresAt']).filter((k) => d[k] && d[k] > day);
             reset.forEach((k) => { d[k] = ''; });
             if (reset.length) this.toast('תאריכים שחלו אחרי יום האירוע אופסו');
             this.loadStaff(this.s.detail.id, day);
@@ -832,6 +839,7 @@ class QuotesDashboard extends HTMLElement {
         const originalDate = ymd(this.s.detail.quote.eventDate);
         if (!locked && d.eventDate && d.eventDate < ilToday() && d.eventDate !== originalDate) { await this.fail('לא ניתן לבחור תאריך שעבר'); return false; }
         if (!locked && d.hasDeposit && !(Number(d.depositValue) > 0)) { this.s.tab = 'pricing'; await this.fail('יש להזין סכום מקדמה, או לכבות את המקדמה'); return false; }
+        if (!locked && dueMode(d) === PAY_BY_DATE && !d.hasDeposit && !d.balanceDueDate) { this.s.tab = 'dates'; this.calState().target = 'balanceDueDate'; await this.fail('יש לבחור תאריך תשלום'); return false; }
         const patch = locked
             ? { notes: d.notes || '', notesVisibleToStaff: !!d.notesVisibleToStaff }
             : {
@@ -842,7 +850,7 @@ class QuotesDashboard extends HTMLElement {
                 eventStartTime: d.eventStartTime || '', eventEndTime: d.eventEndTime || '', workshopClosed: !!d.workshopClosed,
                 requiredInstructors: num(d.requiredInstructors) ?? 0, extras: d.extras, basePrice: num(d.basePrice) ?? 0,
                 priceOverride: num(d.priceOverride), depositType: d.depositType, depositValue: d.hasDeposit ? num(d.depositValue) ?? 0 : 0,
-                balanceDueDate: d.balanceDueDate || null, netTermDays: netDays(d), expiresAt: d.expiresAt || null,
+                balanceDueDate: d.balanceDueDate || null, netTermDays: dueMode(d), expiresAt: d.expiresAt || null,
                 allowOnlinePayment: !!d.allowOnlinePayment, allowBankTransfer: !!d.allowBankTransfer, notes: d.notes || '', notesVisibleToStaff: !!d.notesVisibleToStaff,
                 assignedStaffIds: d.assignedStaffIds || [], staffDuties: d.staffDuties || {}, templateId: d.templateId || '',
                 venueMode: d.venueMode === 'outside' ? 'outside' : 'studio',
@@ -1379,6 +1387,7 @@ class QuotesDashboard extends HTMLElement {
         const net = netDays(d);
         const dueDate = net ? netDueDate(d.eventDate, net) : d.balanceDueDate;
         const balDate = dueDate ? dmy(dueDate) : 'יוגדר אוטומטית';
+        const mode = dueMode(d);
         const balNote = net ? `${netLabel(net)} · ` : '';
         const lines = `<div class="ln"><span>מחיר סדנה לילד</span><span>${a.ov !== null ? `<s>${money(a.base)}</s>` : money(a.base)}</span></div>
             <div class="ln"><span>× ${a.kids} ילדים</span><span>${a.kids > 0 ? (a.ov !== null ? `<s>${money(a.workshopTotal)}</s>` : money(a.workshopTotal)) : 'חסר מספר ילדים'}</span></div>
@@ -1387,8 +1396,8 @@ class QuotesDashboard extends HTMLElement {
         const split = d.hasDeposit && a.dep > 0 && a.bal > 0
             ? `<div class="split"><div><span>💳 מקדמה — בחתימה</span><b>${money(a.dep)}</b><small>${esc(depLabel)}</small></div>
                 <div class="bal"><span>⏳ יתרה לתשלום</span><b>${money(a.bal)}</b><small>${balNote}עד ${esc(balDate)}</small></div></div>`
-            : net && !d.hasDeposit
-                ? `<div class="split one"><div class="bal"><span>⏳ תשלום ב${netLabel(net)}</span><b>${money(a.total)}</b><small>עד ${esc(balDate)}</small></div></div>`
+            : mode && !d.hasDeposit
+                ? `<div class="split one"><div class="bal"><span>⏳ ${net ? `תשלום ב${netLabel(net)}` : 'תשלום לאחר החתימה'}</span><b>${money(a.total)}</b><small>עד ${esc(balDate)}</small></div></div>`
                 : `<div class="split one"><div><span>✅ תשלום מלא בחתימה</span><b>${money(a.total)}</b><small>${d.hasDeposit ? 'המקדמה מכסה את כל הסכום' : 'ללא מקדמה'}</small></div></div>`;
         const paid = Number(q.paidAmount) > 0 ? `<div class="paid">שולם עד כה: ${money(q.paidAmount)}</div>` : '';
         return `${lines}<div class="tot"><span>סה"כ לתשלום</span><b>${money(a.total)}</b></div>${split}${paid}`;
@@ -1412,7 +1421,7 @@ class QuotesDashboard extends HTMLElement {
         const c = this.calState();
         const targets = [
             ['eventDate', '🎨', 'תאריך הסדנה', 'ev', false],
-            ...(d.hasDeposit && !netDays(d) ? [['balanceDueDate', '💳', 'תשלום יתרה עד', 'bal', true]] : []),
+            ...(dueMode(d) === PAY_BY_DATE ? [['balanceDueDate', '💳', d.hasDeposit ? 'תשלום יתרה עד' : 'תשלום עד', 'bal', !!d.hasDeposit]] : []),
             ['expiresAt', '⏳', 'תוקף ההצעה (אופציונלי)', 'exp', true],
         ];
         if (!targets.some(([k]) => k === c.target)) c.target = 'eventDate';
@@ -1431,7 +1440,7 @@ class QuotesDashboard extends HTMLElement {
         for (let i = 1; i <= days; i++) {
             const key = `${c.month}-${String(i).padStart(2, '0')}`;
             const on = marks.filter(([v]) => v === key).map(([, cls]) => cls);
-            const off = locked || key < today || (c.target !== 'eventDate' && d.eventDate && key > d.eventDate);
+            const off = locked || key < today || (c.target === 'expiresAt' && d.eventDate && key > d.eventDate);
             const sel = d[c.target] === key;
             const cls = ['day', key === today ? 'today' : '', on[0] ? `m-${on[0]} ${on[0]}` : '', sel ? `sel ${active[3]}` : ''].filter(Boolean).join(' ');
             const dots = on.length > 1 ? `<span class="dots">${on.slice(1).map((x) => `<i class="${x}"></i>`).join('')}</span>` : '';
@@ -1442,19 +1451,32 @@ class QuotesDashboard extends HTMLElement {
         return `<div class="cal-t">${chips}</div>
             <div class="cal"><div class="cal-h"><button type="button" data-act="calMonth" data-m="${prev}"${prev < today.slice(0, 7) ? ' disabled' : ''} aria-label="חודש קודם">›</button><b>${label}</b><button type="button" data-act="calMonth" data-m="${next}" aria-label="חודש הבא">‹</button></div>
             <div class="cal-g">${cells}</div>
-            <div class="legend">${legend}<span class="sub">ימים שחלפו חסומים${d.eventDate ? ' · תוקף ותשלום — עד יום האירוע' : ''}</span></div></div>
+            <div class="legend">${legend}<span class="sub">ימים שחלפו חסומים${d.eventDate ? ' · תוקף ההצעה — עד יום האירוע' : ''}</span></div></div>
             <div class="sub" style="margin-top:6px">בוחרים למעלה איזה תאריך לקבוע, ואז לוחצים על יום בלוח.</div>`;
+    }
+
+    paymentDuePane(d, dis) {
+        const mode = dueMode(d);
+        const opt = (v, label) => `<option value="${v}"${mode === v ? ' selected' : ''}>${label}</option>`;
+        const opts = (d.hasDeposit ? '' : opt(0, 'מלא, בחתימה')) + opt(PAY_BY_DATE, 'בתאריך שאבחר') + NET_TERM_OPTIONS.map((n) => opt(n, netLabel(n))).join('');
+        const how = netDays(d) ? 'שוטף: נספר מסוף חודש האירוע.' : mode ? 'את התאריך בוחרים בלוח למטה, גם אחרי יום האירוע.' : '';
+        return `<div class="grid"><label>מועד תשלום${d.hasDeposit ? ' היתרה' : ''}<select data-f="netTermDays"${dis}>${opts}</select></label></div>
+            ${mode ? `<div class="sub" style="margin-top:6px">${how} ההזמנה נסגרת בחתימה, והאירוע יכול להתקיים לפני קבלת התשלום. ביום היעד תישלח תזכורת ללקוח ולמנהלים.</div>` : ''}`;
     }
 
     datesTimeline(d, q) {
         const net = netDays(d);
-        const netDue = net ? netDueDate(d.eventDate, net) : null;
-        const netRow = ['💰', `תשלום ב${netLabel(net)}`, netDue ? `עד ${dmy(netDue)}` : 'ייקבע לפי תאריך האירוע'];
+        const due = net ? netDueDate(d.eventDate, net) : d.balanceDueDate;
+        const dueText = due ? `עד ${dmy(due)}` : net ? 'ייקבע לפי תאריך האירוע' : d.hasDeposit ? 'ברירת מחדל לפי ההגדרות' : 'לא נבחר';
+        const dueRow = ['💰', net ? `תשלום ב${netLabel(net)}` : d.hasDeposit ? 'תשלום יתרה' : 'תשלום', dueText];
+        const late = !!(due && d.eventDate && ymd(due) > d.eventDate);
         const items = [
             ['📝', 'תחילת ההסכם', q.signedAt ? `נחתם ב-${dmy(q.signedAt)}` : 'ביום חתימת הלקוח'],
             ['⏳', 'ההצעה בתוקף עד', d.expiresAt ? dmy(d.expiresAt) : 'ברירת מחדל (מחושב בהכנה לשליחה)'],
-            ...(net ? [...(d.hasDeposit ? [['💳', 'מקדמה', 'משולמת בחתימה']] : []), netRow] : d.hasDeposit ? [['💳', 'מקדמה', 'משולמת בחתימה'], ['💰', 'תשלום יתרה עד', d.balanceDueDate ? dmy(d.balanceDueDate) : 'ברירת מחדל לפי ההגדרות']] : [['💳', 'תשלום', 'מלא, בחתימה']]),
+            ...(d.hasDeposit ? [['💳', 'מקדמה', 'משולמת בחתימה']] : dueMode(d) ? [] : [['💳', 'תשלום', 'מלא, בחתימה']]),
+            ...(dueMode(d) && !late ? [dueRow] : []),
             ['🎨', 'יום הסדנה', d.eventDate ? `${dmy(d.eventDate)}${d.eventStartTime ? ` · ${d.eventStartTime}${d.eventEndTime ? `–${d.eventEndTime}` : ''}` : ''}` : 'טרם נקבע'],
+            ...(dueMode(d) && late ? [dueRow] : []),
         ];
         return `<ul class="tline">${items.map(([ic, t, v]) => `<li><span class="ic">${ic}</span><div><span>${t}</span><b>${esc(v)}</b></div></li>`).join('')}</ul>`;
     }
@@ -1506,7 +1528,7 @@ class QuotesDashboard extends HTMLElement {
                 + pane('👥 צוות משובץ', this.staffPicker(dt, d, q.status === 'cancelled'));
         }
         if (tab === 'dates') {
-            return pane('📅 לוח תאריכים', this.calendarHtml(d, locked)) + pane('🗓️ ציר זמנים', this.datesTimeline(d, q));
+            return pane('💳 מתי משלמים', this.paymentDuePane(d, dis)) + pane('📅 לוח תאריכים', this.calendarHtml(d, locked)) + pane('🗓️ ציר זמנים', this.datesTimeline(d, q));
         }
         if (tab === 'pricing') {
             const depFixed = d.depositType === 'fixed';
@@ -1514,10 +1536,8 @@ class QuotesDashboard extends HTMLElement {
             const dep = `<div class="dep"><div><b>יש מקדמה בעסקה</b><div class="sub">${d.hasDeposit ? 'הלקוח משלם מקדמה בחתימה ואת היתרה עד מועד שנקבע' : 'הלקוח ישלם את כל הסכום בחתימה'}</div></div>
                 <label class="switch"><input type="checkbox" data-f="hasDeposit"${d.hasDeposit ? ' checked' : ''}${dis}><span class="knob"></span></label></div>
                 ${d.hasDeposit ? `<div class="depv"><span class="fl" style="flex-direction:row;align-items:center">גובה המקדמה</span><input type="number" min="0" data-f="depositValue" value="${esc(d.depositValue ?? '')}"${dis}><span class="seg">${depSeg('percent', '%', 'אחוז מהסכום')}${depSeg('fixed', '₪', 'סכום קבוע')}</span></div>` : ''}`;
-            const terms = `<div class="grid" style="margin-top:10px"><label>מועד תשלום${d.hasDeposit ? ' היתרה' : ''}<select data-f="netTermDays"${dis}><option value="0">${d.hasDeposit ? 'עד תאריך שנקבע' : 'מלא, בחתימה'}</option>${NET_TERM_OPTIONS.map((n) => `<option value="${n}"${netDays(d) === n ? ' selected' : ''}>${netLabel(n)}</option>`).join('')}</select></label></div>
-                ${netDays(d) ? '<div class="sub" style="margin-top:6px">שוטף: מסוף חודש האירוע. ביום היעד תישלח תזכורת ללקוח ולמנהלים.</div>' : ''}`;
             return pane('💰 מחיר', `<div class="pgrid">${f('basePrice', 'מחיר סדנה לילד (₪)', 'number', 'min="0"')}${f('priceOverride', 'סכום מלא מותאם (₪, אופציונלי)', 'number', 'min="0" placeholder="ללא"')}</div>
-                    <div class="sub" style="margin-top:6px">הסכום ללקוח הוא מחיר הסדנה × מספר הילדים, ועוד מחיר התוספות להזמנה. מחיר מותאם מחליף את הסכום המלא.</div>${dep}${terms}`)
+                    <div class="sub" style="margin-top:6px">הסכום ללקוח הוא מחיר הסדנה × מספר הילדים, ועוד מחיר התוספות להזמנה. מחיר מותאם מחליף את הסכום המלא.</div>${dep}<div class="sub" style="margin-top:10px">📅 מועד התשלום נקבע בלשונית "תאריכים".</div>`)
                 + pane('✨ תוספות', this.extrasEditor(d, locked))
                 + pane('🧾 סיכום', `<div class="psum" id="sumBox">${this.priceSummary(d, q)}</div><div class="sub" style="margin-top:6px">תצוגה מקדימה — הסכומים הסופיים נשמרים בלחיצה על "שמור".</div>`);
         }

@@ -1,5 +1,5 @@
 import { childCount, unitPrice } from 'backend/quotePricing.js';
-import { netDays, netLabel } from 'public/custom-elements/quote-terms/netTerms.js';
+import { netDays, netLabel, isCustomDue, isDeferred } from 'public/custom-elements/quote-terms/netTerms.js';
 
 // Placeholder rendering + sanitizing for quote contract templates.
 export const PLACEHOLDERS = [
@@ -110,7 +110,7 @@ function emptyOptional(q) {
         workshop: !q.requestedWorkshop, participants: !(Number(q.participants) > 0), adults: !(Number(q.adults) > 0),
         extrasList: !(q.extras || []).length,
         pricePerParticipant: !(perChildPrice(q) > 0),
-        depositAmount: noDeposit, balanceAmount: noDeposit || !(Number(q.balanceAmount) > 0), balanceDueDate: (noDeposit && !netDays(q)) || !q.balanceDueDate,
+        depositAmount: noDeposit, balanceAmount: noDeposit || !(Number(q.balanceAmount) > 0), balanceDueDate: (noDeposit && !isDeferred(q)) || !q.balanceDueDate,
         expiresAt: !q.expiresAt,
     };
     return new Set(OPTIONAL_FIELDS.filter((k) => empty[k]));
@@ -175,6 +175,7 @@ export function renderTemplate(bodyHtml, quote) {
             : `${pre ? `${pre} ` : ''}{{${k}}}${suf && !/^[.,:;!?)]/.test(suf) ? ' ' : ''}${suf}`));
     const net = netDays(quote);
     const due = quote.balanceDueDate ? ` — לתשלום עד ${fmtDate(quote.balanceDueDate)}` : '';
-    const terms = net ? `<p><strong>תנאי תשלום:</strong> ${netLabel(net)}${due}.</p>` : '';
+    const label = net ? `${netLabel(net)}${due}` : isCustomDue(quote) && quote.balanceDueDate ? `לתשלום עד ${fmtDate(quote.balanceDueDate)}` : '';
+    const terms = label ? `<p><strong>תנאי תשלום:</strong> ${label}.</p>` : '';
     return { html: hideEmptyBlocks(html, empty).replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k) => vals[k] ?? '') + terms, error: null };
 }

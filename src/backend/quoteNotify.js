@@ -2,7 +2,7 @@
 import { contacts, triggeredEmails } from 'wix-crm-backend';
 import { sendEmployeeTemplateMessage, sendEmployeeTemplateToManagers } from 'backend/employeeTemplates.js';
 import { buildQuoteUrl } from 'backend/quoteBuilder.js';
-import { netDays, netLabel } from 'public/custom-elements/quote-terms/netTerms.js';
+import { netDays, netLabel, isCustomDue } from 'public/custom-elements/quote-terms/netTerms.js';
 
 const QUOTE_EMAIL_TEMPLATE_ID = 'VaYNbMG'; // must be Published
 const QUOTE_PAID_EMAIL_TEMPLATE_ID = 'VbmrtAt'; // payment confirmation email; must be Published
@@ -95,6 +95,7 @@ function paymentTerms(quote) {
     if (Number(quote.depositAmount) > 0 && Number(quote.balanceAmount) > 0) {
         return `מקדמה של ${fmtMoney(quote.depositAmount)} ₪ בחתימה, והיתרה (${fmtMoney(quote.balanceAmount)} ₪)${quote.balanceDueDate ? ` עד ${fmtDateHe(quote.balanceDueDate)}` : ''}. סה"כ ${total} ₪.`;
     }
+    if (isCustomDue(quote) && quote.balanceDueDate) return `תשלום מלא של ${total} ₪ עד ${fmtDateHe(quote.balanceDueDate)}.`;
     return `תשלום מלא של ${total} ₪ בחתימה.`;
 }
 

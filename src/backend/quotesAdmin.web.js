@@ -16,7 +16,7 @@ import { onQuotePaid } from 'backend/quotePostPayment.js';
 import { releaseQuoteCalendar } from 'backend/quoteCalendar.js';
 import { syncStaffNotifications, notifyStaffCancelled } from 'backend/quoteStaffNotify.js';
 import { sendQuoteLinkManyChat } from 'backend/manychatService.jsw';
-import { NET_TERM_OPTIONS, netDays, netDueDate } from 'public/custom-elements/quote-terms/netTerms.js';
+import { NET_TERM_OPTIONS, PAY_BY_DATE, netDays, netDueDate, isCustomDue, isDeferred } from 'public/custom-elements/quote-terms/netTerms.js';
 import {
     renderTemplate, sanitizeHtml, PLACEHOLDERS, FIELD_OPTIONS, DEFAULT_TEMPLATE_FIELDS, OPTIONAL_FIELDS, buildTemplateHtml, parseTemplateConfig,
 } from 'backend/quoteTemplates.js';
@@ -81,7 +81,7 @@ export const updateQuote = webMethod(Permissions.Admin, async (quoteId, patch = 
     DATE_FIELDS.forEach((k) => { if (k in changes) changes[k] = toDate(changes[k]); });
     if ('netTermDays' in changes) {
         changes.netTermDays = Number(changes.netTermDays) || 0;
-        if (changes.netTermDays && !NET_TERM_OPTIONS.includes(changes.netTermDays)) throw new Error('VALIDATION:תנאי התשלום אינם תקינים.');
+        if (changes.netTermDays && ![PAY_BY_DATE, ...NET_TERM_OPTIONS].includes(changes.netTermDays)) throw new Error('VALIDATION:תנאי התשלום אינם תקינים.');
     }
     if ('staffDuties' in changes) changes.staffDuties = cleanStaffDuties(changes.staffDuties);
     if ('customerPhone' in changes) changes.customerPhone = toManyChatPhone(changes.customerPhone);
@@ -120,11 +120,14 @@ export const updateQuote = webMethod(Permissions.Admin, async (quoteId, patch = 
         }
         if (netDays(next)) {
             next.balanceDueDate = netDueDate(next.eventDate, netDays(next));
-        } else if (netDays(quote) && next.eventDate && (!next.balanceDueDate || next.balanceDueDate > next.eventDate)) {
+        } else if (!isCustomDue(next) && isDeferred(quote) && next.eventDate && (!next.balanceDueDate || next.balanceDueDate > next.eventDate)) {
             const days = Number((await getQuoteSettings())?.defaultBalanceDaysBeforeEvent) || 0;
             next.balanceDueDate = new Date(new Date(next.eventDate).getTime() - days * 86400000);
         }
-        if (!netDays(next) && next.balanceDueDate && next.eventDate && next.balanceDueDate > next.eventDate) {
+        if (isCustomDue(next) && !next.balanceDueDate && !(Number(next.depositValue) > 0) && ['sent', 'viewed'].includes(next.status)) {
+            throw new Error('VALIDATION:יש לבחור תאריך תשלום.');
+        }
+        if (!isDeferred(next) && next.balanceDueDate && next.eventDate && next.balanceDueDate > next.eventDate) {
             throw new Error('VALIDATION:מועד תשלום היתרה חייב להיות עד תאריך האירוע.');
         }
         if (!next.allowOnlinePayment && !next.allowBankTransfer) {

@@ -1,5 +1,6 @@
-// Net-term quotes: syncs open payments and sends the due-date reminder (customer + managers) once per due date.
+// Deferred-payment quotes (שוטף+ or chosen date): syncs open payments and sends the due-date reminder (customer + managers) once per due date.
 import wixData from 'wix-data';
+import { NET_TERM_OPTIONS, PAY_BY_DATE } from 'public/custom-elements/quote-terms/netTerms.js';
 import { syncPendingOnlinePayments } from 'backend/quotePayments.js';
 import { quoteVars, manyChatVars } from 'backend/quoteNotify.js';
 import { buildQuoteUrl } from 'backend/quoteBuilder.js';
@@ -40,7 +41,7 @@ async function remind(quote) {
 
 export async function processQuotePaymentReminders(now = new Date()) {
     const open = await wixData.query('Quotes')
-        .eq('status', 'signed').gt('netTermDays', 0).ne('paymentStatus', 'paid_full')
+        .eq('status', 'signed').hasSome('netTermDays', [PAY_BY_DATE, ...NET_TERM_OPTIONS]).ne('paymentStatus', 'paid_full')
         .limit(500).find(SA);
     const today = ilDay(now);
     let reminded = 0;

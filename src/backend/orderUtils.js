@@ -82,7 +82,7 @@ export function getIsraeliMobileCoreDigits(phone) {
 /** True when stored and input phones are the same number in any common Israeli format. */
 export function phonesMatch(storedPhone, inputPhone) {
     if (!inputPhone) return true;
-    if (!storedPhone) return true;
+    if (!storedPhone) return false;
     const storedVariants = new Set(
         getPhoneLookupVariants(storedPhone).flatMap((v) => [v, normalizeIsraeliPhone(v)].filter(Boolean))
     );

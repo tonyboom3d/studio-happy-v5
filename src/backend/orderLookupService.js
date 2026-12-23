@@ -341,7 +341,7 @@ async function findBookingOnlyOrders(phone) {
     return candidates
         .map(unwrapExtendedBooking)
         .filter(Boolean)
-        .filter((b) => !isCancelledBookingStatus(b.status))
+        .filter((b) => String(b.status).toUpperCase() === 'CONFIRMED') // excludes unfinished (CREATED)
         .filter((b) => bookingMatchesPhone(b, phone))
         .map(mapBookingOnlyOrder);
 }

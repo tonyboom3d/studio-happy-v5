@@ -1,4 +1,5 @@
 import { childCount, unitPrice } from 'backend/quotePricing.js';
+import { netDays, netLabel } from 'public/custom-elements/quote-terms/netTerms.js';
 
 // Placeholder rendering + sanitizing for quote contract templates.
 export const PLACEHOLDERS = [
@@ -109,7 +110,7 @@ function emptyOptional(q) {
         workshop: !q.requestedWorkshop, participants: !(Number(q.participants) > 0), adults: !(Number(q.adults) > 0),
         extrasList: !(q.extras || []).length,
         pricePerParticipant: !(perChildPrice(q) > 0),
-        depositAmount: noDeposit, balanceAmount: noDeposit || !(Number(q.balanceAmount) > 0), balanceDueDate: noDeposit || !q.balanceDueDate,
+        depositAmount: noDeposit, balanceAmount: noDeposit || !(Number(q.balanceAmount) > 0), balanceDueDate: (noDeposit && !netDays(q)) || !q.balanceDueDate,
         expiresAt: !q.expiresAt,
     };
     return new Set(OPTIONAL_FIELDS.filter((k) => empty[k]));
@@ -172,5 +173,8 @@ export function renderTemplate(bodyHtml, quote) {
         .replace(/<table style="width:100%;border-collapse:collapse;margin:14px 0"><tbody>[\s\S]*?<\/tbody><\/table>/g, '')
         .replace(SEG_RE, (_, k, pre, suf) => (empty.has(k) || !vals[k] ? ''
             : `${pre ? `${pre} ` : ''}{{${k}}}${suf && !/^[.,:;!?)]/.test(suf) ? ' ' : ''}${suf}`));
-    return { html: hideEmptyBlocks(html, empty).replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k) => vals[k] ?? ''), error: null };
+    const net = netDays(quote);
+    const due = quote.balanceDueDate ? ` — לתשלום עד ${fmtDate(quote.balanceDueDate)}` : '';
+    const terms = net ? `<p><strong>תנאי תשלום:</strong> ${netLabel(net)}${due}.</p>` : '';
+    return { html: hideEmptyBlocks(html, empty).replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k) => vals[k] ?? '') + terms, error: null };
 }

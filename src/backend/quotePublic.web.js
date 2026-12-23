@@ -11,11 +11,12 @@ import { writeQuoteLog } from 'backend/quoteLog.js';
 import { computeViewState, TOKEN_RE } from 'backend/quoteState.js';
 import wixPayBackend from 'wix-pay-backend';
 import { notifyManagers } from 'backend/quoteNotify.js';
-import { onSignedAfterManualPayment } from 'backend/quotePostPayment.js';
+import { onSignedAfterManualPayment, onNetTermsSigned } from 'backend/quotePostPayment.js';
 import { QUOTE_ITEM_PREFIX, STAGE_LABELS, nextPayment, syncPendingOnlinePayments } from 'backend/quotePayments.js';
 import { quoteError } from 'backend/quoteErrors.js';
 import { cleanVenue, venueError, venueModeOf } from 'backend/quoteVenue.js';
 import { proofRows, mediaHttpsUrl } from 'backend/quoteMedia.js';
+import { netDays } from 'public/custom-elements/quote-terms/netTerms.js';
 
 const SA = { suppressAuth: true, suppressHooks: true };
 const VIEW_LOG_THROTTLE_MS = 10 * 60 * 1000;
@@ -31,7 +32,7 @@ const customerActor = (q) => ({ type: 'customer', name: q.customerName || '', us
 
 function toDto(q, viewState, settings, contractHtml) {
     const showBank = ['awaiting_transfer_proof', 'awaiting_transfer_approval', 'balance_due'].includes(viewState)
-        && q.selectedPaymentMethod === 'bank_transfer';
+        && (q.selectedPaymentMethod === 'bank_transfer' || (netDays(q) > 0 && !!q.allowBankTransfer));
     return {
         viewState,
         quoteNumber: q.quoteNumber,
@@ -62,6 +63,7 @@ function toDto(q, viewState, settings, contractHtml) {
         depositAmount: q.depositAmount,
         balanceAmount: q.balanceAmount,
         balanceDueDate: q.balanceDueDate,
+        netTermDays: netDays(q),
         expiresAt: q.expiresAt,
         paidAmount: q.paidAmount || 0,
         paymentStatus: q.paymentStatus,
@@ -119,7 +121,8 @@ export const createQuotePayment = webMethod(Permissions.Anyone, async (token) =>
     const q = await findByToken(token);
     const viewState = computeViewState(q);
     if (!['signed_choose_payment', 'balance_due'].includes(viewState)) throw new Error('STATE:אין כרגע תשלום פתוח בהצעה זו.');
-    if (q.selectedPaymentMethod !== 'online' || !q.allowOnlinePayment) throw new Error('STATE:תשלום מקוון אינו זמין בהצעה זו.');
+    const anyMethod = viewState === 'balance_due' && netDays(q) > 0; // net terms: method is chosen at payment time
+    if ((!anyMethod && q.selectedPaymentMethod !== 'online') || !q.allowOnlinePayment) throw new Error('STATE:תשלום מקוון אינו זמין בהצעה זו.');
     const step = nextPayment(q, viewState);
     if (!step || !(step.amount > 0)) throw new Error('STATE:אין סכום לתשלום.');
 
@@ -150,7 +153,7 @@ export const submitTransferProof = webMethod(Permissions.Anyone, async (token, i
     try {
     const q = await findByToken(token);
     const viewState = computeViewState(q);
-    const payable = viewState === 'awaiting_transfer_proof' || (viewState === 'balance_due' && q.selectedPaymentMethod === 'bank_transfer');
+    const payable = viewState === 'awaiting_transfer_proof' || (viewState === 'balance_due' && (q.selectedPaymentMethod === 'bank_transfer' || (netDays(q) > 0 && q.allowBankTransfer)));
     if (!payable) throw new Error('STATE:לא ניתן להעלות אסמכתא להצעה זו כרגע.');
     const m = /^data:([\w/+.-]+);base64,([A-Za-z0-9+/=]+)$/.exec(String(input.dataUrl || ''));
     const ext = m && PROOF_MIME[m[1]];
@@ -222,11 +225,13 @@ export const signQuote = webMethod(Permissions.Anyone, async (token, input = {})
     }
 
     const prepaid = q.paymentStatus === 'paid_full'; // admin marked it paid: signing only, no payment step
-    const plan = prepaid ? 'full' : input.selectedPaymentPlan;
-    const method = prepaid ? 'manual' : input.selectedPaymentMethod;
-    if (!prepaid) {
+    const hasDeposit = Number(q.depositAmount) > 0 && Number(q.balanceAmount) > 0;
+    const payLater = !prepaid && netDays(q) > 0 && !hasDeposit; // net terms: nothing to pay at signing
+    const plan = prepaid ? 'full' : payLater ? 'net' : input.selectedPaymentPlan;
+    const method = prepaid ? 'manual' : payLater ? '' : input.selectedPaymentMethod;
+    if (!prepaid && !payLater) {
         if (!['full', 'deposit'].includes(plan)) throw new Error('VALIDATION:יש לבחור מסלול תשלום.');
-        if (plan === 'deposit' && !(Number(q.depositAmount) > 0 && Number(q.balanceAmount) > 0)) throw new Error('VALIDATION:מסלול מקדמה אינו זמין בהצעה זו.');
+        if (plan === 'deposit' && !hasDeposit) throw new Error('VALIDATION:מסלול מקדמה אינו זמין בהצעה זו.');
         if (method === 'online' ? !q.allowOnlinePayment : method === 'bank_transfer' ? !q.allowBankTransfer : true) {
             throw new Error('VALIDATION:אמצעי התשלום שנבחר אינו זמין.');
         }
@@ -266,6 +271,7 @@ export const signQuote = webMethod(Permissions.Anyone, async (token, input = {})
     await writeQuoteLog(q._id, 'signed', { plan, method, hash, signerName, signerEmail, signerPhone, ...(venue ? { venue: { ...venue, venueMode: undefined } } : {}) }, customerActor(q));
     notifyManagers('manager_quote_signed', saved);
     if (prepaid) await onSignedAfterManualPayment(saved._id);
+    if (payLater) await onNetTermsSigned(saved._id);
     return { viewState: computeViewState(saved) };
     } catch (err) { return quoteError(err, { exposeRaw: false }); }
 });

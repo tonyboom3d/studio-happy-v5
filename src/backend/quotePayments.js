@@ -41,7 +41,7 @@ export function nextPayment(quote, viewState) {
         if (quote.selectedPaymentPlan === 'deposit') return { stage: 'deposit', amount: round2(quote.depositAmount) };
         return { stage: 'full', amount: remaining };
     }
-    if (viewState === 'balance_due') return { stage: 'balance', amount: remaining };
+    if (viewState === 'balance_due') return { stage: Number(quote.paidAmount) > 0 ? 'balance' : 'full', amount: remaining };
     if (viewState === 'awaiting_transfer_proof') {
         return quote.selectedPaymentPlan === 'deposit'
             ? { stage: 'deposit', amount: round2(quote.depositAmount) }

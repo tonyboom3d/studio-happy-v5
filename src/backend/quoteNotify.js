@@ -2,6 +2,7 @@
 import { contacts, triggeredEmails } from 'wix-crm-backend';
 import { sendEmployeeTemplateMessage, sendEmployeeTemplateToManagers } from 'backend/employeeTemplates.js';
 import { buildQuoteUrl } from 'backend/quoteBuilder.js';
+import { netDays, netLabel } from 'public/custom-elements/quote-terms/netTerms.js';
 
 const QUOTE_EMAIL_TEMPLATE_ID = 'VaYNbMG'; // must be Published
 const QUOTE_PAID_EMAIL_TEMPLATE_ID = 'VbmrtAt'; // payment confirmation email; must be Published
@@ -84,6 +85,13 @@ export async function sendQuotePaidEmail(quote, payment = {}) {
 /** How the customer pays, as one sentence (no empty deposit parts). */
 function paymentTerms(quote) {
     const total = fmtMoney(quote.totalAmount);
+    const net = netDays(quote);
+    if (net) {
+        const due = `${netLabel(net)}${quote.balanceDueDate ? ` (עד ${fmtDateHe(quote.balanceDueDate)})` : ''}`;
+        return Number(quote.depositAmount) > 0 && Number(quote.balanceAmount) > 0
+            ? `מקדמה של ${fmtMoney(quote.depositAmount)} ₪ בחתימה, והיתרה (${fmtMoney(quote.balanceAmount)} ₪) בתנאי ${due}. סה"כ ${total} ₪.`
+            : `תשלום מלא של ${total} ₪ בתנאי ${due}.`;
+    }
     if (Number(quote.depositAmount) > 0 && Number(quote.balanceAmount) > 0) {
         return `מקדמה של ${fmtMoney(quote.depositAmount)} ₪ בחתימה, והיתרה (${fmtMoney(quote.balanceAmount)} ₪)${quote.balanceDueDate ? ` עד ${fmtDateHe(quote.balanceDueDate)}` : ''}. סה"כ ${total} ₪.`;
     }

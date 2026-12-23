@@ -14,6 +14,7 @@ import { processPickupStaffNotifications } from 'backend/pickupScheduling.js';
 import { processCeramicPhotoNotifications } from 'backend/ceramicPhotos/ceramicPhotoNotify.js';
 import { processCheckinReminders } from 'backend/checkin/checkinReminders.js';
 import { reconcileManualPaymentLinkOrder } from 'backend/manualOrders.js';
+import { processQuotePaymentReminders } from 'backend/quotePaymentReminders.js';
 
 const SA = { suppressAuth: true, suppressHooks: true };
 
@@ -329,6 +330,14 @@ export async function processCheckinRemindersTick40() {
     return processCheckinReminders().catch((err) => {
         console.error('[jobs] processCheckinRemindersTick40 failed:', err?.message || err);
         return { sent: 0, skipped: 0, scanned: 0 };
+    });
+}
+
+/** Daily (jobs.config): net-term quote payment sync + due-date reminders. */
+export async function processQuotePaymentRemindersDaily() {
+    return processQuotePaymentReminders().catch((err) => {
+        console.error('[jobs] processQuotePaymentReminders failed:', err?.message || err);
+        return { open: 0, reminded: 0 };
     });
 }
 

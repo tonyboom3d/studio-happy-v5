@@ -13,6 +13,19 @@
         }
       }
     },
+    "manychatService.jsw": {
+      "sendQuoteDueManagerAlert": {
+        "siteOwner": {
+          "invoke": true
+        },
+        "siteMember": {
+          "invoke": false
+        },
+        "anonymous": {
+          "invoke": false
+        }
+      }
+    },
     "employeeService.web.js": {
       "*": {
         "siteOwner": {

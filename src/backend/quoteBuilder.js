@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import { getQuoteSettings } from 'backend/quoteCore.js';
 import { computeAmounts } from 'backend/quotePricing.js';
 import { buildTemplateHtml, DEFAULT_TEMPLATE_FIELDS } from 'backend/quoteTemplates.js';
+import { netDays, netDueDate } from 'public/custom-elements/quote-terms/netTerms.js';
 
 const SA = { suppressAuth: true, suppressHooks: true };
 const DAY = 24 * 3600 * 1000;
@@ -53,10 +54,12 @@ export async function buildPreparedFields(quote, templateId) {
 
     f.expiresAt = quote.expiresAt ? new Date(quote.expiresAt)
         : new Date(Math.min(Date.now() + (Number(s?.defaultExpiryDays) || 7) * DAY, eventDate.getTime()));
-    f.balanceDueDate = quote.balanceDueDate ? new Date(quote.balanceDueDate)
+    const net = netDays(quote);
+    f.balanceDueDate = net ? netDueDate(eventDate, net)
+        : quote.balanceDueDate ? new Date(quote.balanceDueDate)
         : new Date(eventDate.getTime() - (Number(s?.defaultBalanceDaysBeforeEvent) || 0) * DAY);
     if (f.expiresAt > eventDate) throw new Error('VALIDATION:תוקף ההצעה חייב להיות לפני תאריך האירוע.');
-    if (f.balanceDueDate > eventDate) throw new Error('VALIDATION:מועד תשלום היתרה חייב להיות עד תאריך האירוע.');
+    if (!net && f.balanceDueDate > eventDate) throw new Error('VALIDATION:מועד תשלום היתרה חייב להיות עד תאריך האירוע.');
 
     if (!quote.publicToken) f.publicToken = newPublicToken();
     if (!quote.quoteNumber) f.quoteNumber = await allocateQuoteNumber();

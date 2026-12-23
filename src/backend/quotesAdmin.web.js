@@ -16,6 +16,7 @@ import { onQuotePaid } from 'backend/quotePostPayment.js';
 import { releaseQuoteCalendar } from 'backend/quoteCalendar.js';
 import { syncStaffNotifications, notifyStaffCancelled } from 'backend/quoteStaffNotify.js';
 import { sendQuoteLinkManyChat } from 'backend/manychatService.jsw';
+import { NET_TERM_OPTIONS, netDays, netDueDate } from 'public/custom-elements/quote-terms/netTerms.js';
 import {
     renderTemplate, sanitizeHtml, PLACEHOLDERS, FIELD_OPTIONS, DEFAULT_TEMPLATE_FIELDS, OPTIONAL_FIELDS, buildTemplateHtml, parseTemplateConfig,
 } from 'backend/quoteTemplates.js';
@@ -26,7 +27,7 @@ const EDITABLE_FIELDS = [
     'customerName', 'customerEmail', 'customerPhone', 'companyName', 'companyRole', 'eventLocation', 'eventAddress',
     'participants', 'adults', 'eventDate', 'eventStartTime', 'eventEndTime', 'workshopId', 'requestedWorkshop', 'workshopClosed',
     'requiredInstructors', 'extras', 'basePrice', 'priceOverride', 'depositType', 'depositValue', 'eventType',
-    'balanceDueDate', 'expiresAt', 'allowOnlinePayment', 'allowBankTransfer', 'notes', 'notesVisibleToStaff', 'assignedStaffIds', 'staffDuties', 'templateId',
+    'balanceDueDate', 'netTermDays', 'expiresAt', 'allowOnlinePayment', 'allowBankTransfer', 'notes', 'notesVisibleToStaff', 'assignedStaffIds', 'staffDuties', 'templateId',
     ...VENUE_FIELDS,
 ];
 
@@ -78,6 +79,10 @@ export const updateQuote = webMethod(Permissions.Admin, async (quoteId, patch = 
     if (!Object.keys(changes).length) return { quote, changed: [] };
 
     DATE_FIELDS.forEach((k) => { if (k in changes) changes[k] = toDate(changes[k]); });
+    if ('netTermDays' in changes) {
+        changes.netTermDays = Number(changes.netTermDays) || 0;
+        if (changes.netTermDays && !NET_TERM_OPTIONS.includes(changes.netTermDays)) throw new Error('VALIDATION:תנאי התשלום אינם תקינים.');
+    }
     if ('staffDuties' in changes) changes.staffDuties = cleanStaffDuties(changes.staffDuties);
     if ('customerPhone' in changes) changes.customerPhone = toManyChatPhone(changes.customerPhone);
     if ('requiredInstructors' in changes) changes.requiredInstructors = Math.max(0, parseInt(changes.requiredInstructors, 10) || 0);
@@ -113,7 +118,13 @@ export const updateQuote = webMethod(Permissions.Admin, async (quoteId, patch = 
         if (next.expiresAt && next.eventDate && next.expiresAt > next.eventDate) {
             throw new Error('VALIDATION:תוקף ההצעה חייב להיות לפני תאריך האירוע.');
         }
-        if (next.balanceDueDate && next.eventDate && next.balanceDueDate > next.eventDate) {
+        if (netDays(next)) {
+            next.balanceDueDate = netDueDate(next.eventDate, netDays(next));
+        } else if (netDays(quote) && next.eventDate && (!next.balanceDueDate || next.balanceDueDate > next.eventDate)) {
+            const days = Number((await getQuoteSettings())?.defaultBalanceDaysBeforeEvent) || 0;
+            next.balanceDueDate = new Date(new Date(next.eventDate).getTime() - days * 86400000);
+        }
+        if (!netDays(next) && next.balanceDueDate && next.eventDate && next.balanceDueDate > next.eventDate) {
             throw new Error('VALIDATION:מועד תשלום היתרה חייב להיות עד תאריך האירוע.');
         }
         if (!next.allowOnlinePayment && !next.allowBankTransfer) {

@@ -216,7 +216,7 @@ class QuoteContract extends HTMLElement {
             vType: d.venueType || '', vAddress: d.eventAddress || '', vFloor: d.venueFloor || '', vApt: d.venueApartment || '', vNotes: d.venueNotes || '',
             vName: d.venueContactName || d.customerName || '', vPhone: d.venueContactPhone || d.customerPhone || '',
             name: d.customerName || '', email: d.customerEmail || '', phone: d.customerPhone || '',
-            plan: hasDep ? '' : 'full', method: methods.length === 1 ? methods[0] : '', approve: false,
+            plan: hasDep ? '' : d.netTermDays ? 'net' : 'full', method: methods.length === 1 ? methods[0] : '', approve: false,
         };
     }
 
@@ -310,7 +310,7 @@ class QuoteContract extends HTMLElement {
             if (!String(f.vNotes).trim()) return 'יש להזין הערות לכתובת (למשל קוד כניסה).';
         }
         if (!this.isPrepaid(this.data) && !f.plan) return 'יש לבחור מסלול תשלום.';
-        if (!this.isPrepaid(this.data) && !f.method) return 'יש לבחור אמצעי תשלום.';
+        if (!this.isPrepaid(this.data) && !this.isPayLater(this.data) && !f.method) return 'יש לבחור אמצעי תשלום.';
         if (this.ink < 25) return 'יש לחתום בתיבת החתימה.';
         if (!f.approve) return 'יש לאשר את תנאי ההסכם.';
         return '';
@@ -318,6 +318,9 @@ class QuoteContract extends HTMLElement {
 
     /** The studio already recorded the full payment: the customer only signs. */
     isPrepaid(d) { return d?.paymentStatus === 'paid_full' && d?.viewState === 'ready_to_sign'; }
+
+    /** Net terms without a deposit: sign now, pay by the due date. */
+    isPayLater(d) { return Number(d?.netTermDays) > 0 && !(Number(d.depositAmount) > 0 && Number(d.balanceAmount) > 0); }
 
     async sign() {
         const f = this.form;
@@ -328,12 +331,12 @@ class QuoteContract extends HTMLElement {
         let signed = false;
         try {
             await this.req('sign', {
-                signaturePngDataUrl: png, selectedPaymentPlan: f.plan, selectedPaymentMethod: f.method, approved: true,
+                signaturePngDataUrl: png, selectedPaymentPlan: f.plan, selectedPaymentMethod: this.isPayLater(this.data) ? '' : f.method, approved: true,
                 signerName: f.name.trim(), signerEmail: f.email.trim(), signerPhone: f.phone.trim(), userAgent: navigator.userAgent,
                 ...(this.data.venueMode === 'outside' ? { venue: { type: f.vType, address: f.vAddress.trim(), floor: f.vFloor.trim(), apartment: f.vApt.trim(), notes: f.vNotes.trim(), contactName: f.vName.trim(), contactPhone: f.vPhone.trim() } } : {}),
             });
             signed = true;
-            if (!this.isPrepaid(this.data) && f.method === 'online') {
+            if (!this.isPrepaid(this.data) && !this.isPayLater(this.data) && f.method === 'online') {
                 // Payment continues in the same flow: the secure card window opens right after signing.
                 this.busyMsg = 'החתימה נשמרה. מכינים תשלום מאובטח...'; this.render();
                 await this.req('pay', { stage: f.plan === 'deposit' ? 'deposit' : 'full' });
@@ -456,6 +459,7 @@ class QuoteContract extends HTMLElement {
               ${fact('👥', 'ילדים', kids > 0 ? `${kids} ילדים` : '')}
               ${fact('🧑‍🤝‍🧑', 'מלווים', Number(d.adults) > 0 ? `${d.adults}` : '')}
               ${fact('📍', 'מיקום', place)}
+              ${fact('🗓️', 'תנאי תשלום', d.netTermDays ? `שוטף + ${d.netTermDays}` : '')}
               ${fact('✨', 'תוספות', extras)}
               ${fact('👤', 'שם המזמין', d.customerName)}
               ${fact('⏳', 'ההצעה בתוקף עד', d.viewState === 'ready_to_sign' ? longDate(d.expiresAt) : '')}
@@ -494,7 +498,9 @@ class QuoteContract extends HTMLElement {
                 ${d.venueMode === 'outside' ? this.venueFields(f, field, radio) : ''}
                 ${this.isPrepaid(d)
         ? `<div class="fld"><div class="ok" style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:10px;font-weight:700">✅ התשלום על סך ${money(d.totalAmount)} כבר התקבל. נותר רק לחתום.</div></div>`
-        : `<div class="fld"><span>מסלול תשלום <i>*</i></span><div class="chips">${plans}</div></div>
+        : this.isPayLater(d)
+            ? `<div class="fld"><div class="note">🗓️ תנאי תשלום: <b>שוטף + ${esc(d.netTermDays)}</b>. אין תשלום בחתימה — ${money(d.totalAmount)} לתשלום עד <b>${esc(dmy(d.balanceDueDate))}</b>.</div></div>`
+            : `<div class="fld"><span>מסלול תשלום <i>*</i></span><div class="chips">${plans}</div></div>
                 <div class="fld"><span>אמצעי תשלום <i>*</i></span><div class="chips">${methods}</div></div>`}
                 <div class="fld"><span>חתימה דיגיטלית <i>*</i></span>
                   <div class="sigwrap"><canvas id="sig"></canvas><div class="sigph">חתום כאן באמצעות העכבר או המגע</div></div>
@@ -617,6 +623,14 @@ class QuoteContract extends HTMLElement {
             body = `<div class="ok">תודה! ההצעה נחתמה. נותר לבצע העברה בנקאית על סך ${money(amount)}.</div>${bank}${this.uploadBox(d, err)}${this.statusNote(d)}`;
         } else if (vs === 'awaiting_transfer_approval') {
             body = `<div class="msg" style="padding:8px"><div class="ic">⏳</div><h2>האסמכתא נשלחה לאישור</h2><p class="sub">נעדכן אותך ברגע שההעברה תאושר.</p></div>${this.statusNote(d)}${err}`;
+        } else if (vs === 'balance_due' && d.netTermDays) {
+            // Net terms: the customer picks card or bank transfer at payment time.
+            const paid = Number(d.paidAmount) || 0;
+            const due = Math.max(0, Math.round(((Number(d.totalAmount) || 0) - paid) * 100) / 100);
+            body = `<div class="ok">${paid > 0 ? `שולמה מקדמה ${money(paid)}.` : 'תודה! ההצעה נחתמה בהצלחה.'}</div>
+                <p>לתשלום <b>${money(due)}</b> בתנאי שוטף + ${esc(d.netTermDays)}, עד <b>${esc(dmy(d.balanceDueDate))}</b></p>
+                ${d.allowOnlinePayment ? this.payButton(paid > 0 ? 'balance' : 'full', due) : ''}${err}
+                ${d.allowBankTransfer ? bank + this.uploadBox(d, '') + this.statusNote(d) : ''}`;
         } else if (vs === 'balance_due') {
             const byBank = d.selectedPaymentMethod === 'bank_transfer';
             body = `<div class="ok">שולמה מקדמה ${money(d.paidAmount)}.</div><p>יתרה לתשלום <b>${money(d.balanceAmount)}</b> עד ${esc(dmy(d.balanceDueDate))}</p>${byBank ? bank + this.uploadBox(d, err) + this.statusNote(d) : this.payButton('balance', d.balanceAmount) + err}`;

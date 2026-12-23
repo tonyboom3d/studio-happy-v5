@@ -39,7 +39,7 @@ function roleFor(quote, staffId, duties) {
     };
 }
 
-const isConfirmed = (quote) => quote?.status === 'signed' && Number(quote.paidAmount) > 0;
+const isConfirmed = (quote) => quote?.status === 'signed' && (Number(quote.paidAmount) > 0 || quote.selectedPaymentPlan === 'net');
 
 /** Stable signature of what a staff member was told: duty ids + arrival time. */
 const roleKey = (quote, staffId, duties) =>

@@ -65,6 +65,19 @@ export async function onQuotePaid(quoteId, row = {}, opts = {}) {
     }
 }
 
+/** Net terms without a deposit: signing confirms the event (calendar, staff, sketches). Never throws. */
+export async function onNetTermsSigned(quoteId) {
+    try {
+        let quote = await wixData.get('Quotes', quoteId, SA);
+        if (!quote || quote.status !== 'signed' || quote.selectedPaymentPlan !== 'net') return;
+        if (!quote.calendarEventId) quote = await blockAndCheck(quote);
+        quote = await syncStaffNotifications(quote);
+        await onQuotePaidSketches(quote, { whatsapp: true });
+    } catch (err) {
+        console.error('[quotePostPayment] net-terms confirmation failed:', quoteId, err?.message || err);
+    }
+}
+
 /** Customer signs a quote an admin already marked paid: staff assignment + the confirmation the admin chose. Never throws. */
 export async function onSignedAfterManualPayment(quoteId) {
     try {

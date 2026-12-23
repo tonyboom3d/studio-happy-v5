@@ -1672,6 +1672,21 @@ export async function sendStaffManyChat(actionKey, phone, audience, vars = {}) {
     }
 }
 
+const QUOTE_DUE_MANAGER_SUBSCRIBER_ID = '1613710579';
+
+/** Net-term payment-due alert to the managers' WhatsApp contact. Backend only (see permissions.json). */
+export async function sendQuoteDueManagerAlert(vars = {}) {
+    try {
+        const fields = buildStaffCustomFields('manager_quote_payment_due', 'manager', vars);
+        await setCustomFieldsByName(QUOTE_DUE_MANAGER_SUBSCRIBER_ID, fields);
+        await sendFlow(QUOTE_DUE_MANAGER_SUBSCRIBER_ID, STAFF_NOTIFICATION_FLOW_NS);
+        return { sent: true };
+    } catch (err) {
+        console.error('[ManyChat] ❌ sendQuoteDueManagerAlert failed:', err?.message || err);
+        return { sent: false, reason: 'error', error: err?.message || String(err) };
+    }
+}
+
 // --- Sandbox test helpers ---
 //
 // Run ▶ directly from the Velo Editor (pass JSON as the single argument):

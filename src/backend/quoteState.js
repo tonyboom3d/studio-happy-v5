@@ -9,6 +9,7 @@ export function computeViewState(q, now = Date.now()) {
         if (q.paymentStatus === 'paid_full') return 'paid_full';
         if (q.paymentStatus === 'deposit_paid') return 'balance_due';
         if (q.paymentStatus === 'awaiting_transfer_approval') return 'awaiting_transfer_approval';
+        if (q.selectedPaymentPlan === 'net') return 'balance_due';
         if (q.selectedPaymentMethod === 'bank_transfer') return q.transferProof ? 'awaiting_transfer_approval' : 'awaiting_transfer_proof';
         return 'signed_choose_payment';
     }

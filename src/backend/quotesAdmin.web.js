@@ -120,7 +120,9 @@ export const updateQuote = webMethod(Permissions.Admin, async (quoteId, patch = 
         }
         if (netDays(next)) {
             next.balanceDueDate = netDueDate(next.eventDate, netDays(next));
-        } else if (!isCustomDue(next) && isDeferred(quote) && next.eventDate && (!next.balanceDueDate || next.balanceDueDate > next.eventDate)) {
+        } else if (next.eventDate && (isCustomDue(next)
+            ? !next.balanceDueDate && Number(next.depositValue) > 0
+            : isDeferred(quote) && (!next.balanceDueDate || next.balanceDueDate > next.eventDate))) {
             const days = Number((await getQuoteSettings())?.defaultBalanceDaysBeforeEvent) || 0;
             next.balanceDueDate = new Date(new Date(next.eventDate).getTime() - days * 86400000);
         }

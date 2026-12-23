@@ -598,6 +598,59 @@ export function evaluateWeekendGate(profile, settings, monthKey, allSubmissions,
 }
 
 /**
+ * Monthly minimum (weekly + AE + Fri/Sat), capped to what is still reachable.
+ * Each day in `daysOff` ([{ startDate, endDate }]) counts as one filled day.
+ * A week belongs to the month holding its Wednesday.
+ * @returns {{ met: boolean, monthKey: string, lines: string[] }}
+ */
+export function evaluateSubmissionGate(profile, settings, monthKey, allSubmissions, daysOff, now = new Date()) {
+    const todayKey = toDateKey(now);
+    const openMonths = new Set(getOpenMonthKeys(settings, now));
+    const closed = new Set(getClosedHolidayDates(settings));
+    const isDayOff = buildBlockedDayChecker(daysOff, []);
+    const unavailable = new Set([...(settings.blockedDates || []), ...(settings.fullDates || [])]);
+    const { slotsByDate } = tallyWeeks(allSubmissions);
+    const isOff = (d) => !closed.has(d) && !slotsByDate[d] && isDayOff(d);
+    const isOpen = (d) => d > todayKey && openMonths.has(d.slice(0, 7))
+        && !slotsByDate[d] && !closed.has(d) && !isDayOff(d) && !unavailable.has(d);
+    const addDays = (key, n) => new Date(Date.parse(`${key}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+    const label = (key) => `${Number(key.slice(8))}.${Number(key.slice(5, 7))}`;
+    const shortfall = (required, done, days) => {
+        const off = days.filter(isOff).length;
+        return Math.max(0, Math.min(required, done + off + days.filter(isOpen).length) - done - off);
+    };
+    const lines = [];
+
+    // Vacations are passed as filled days, so requirements are computed without them.
+    for (const w of evaluateQuota(profile, settings, monthKey, allSubmissions, []).weeks) {
+        if (addDays(w.weekStart, 3).slice(0, 7) !== monthKey) continue;
+        const days = [0, 1, 2, 3, 4, 5, 6].map(i => addDays(w.weekStart, i));
+        const missing = shortfall(w.required, w.submitted, days);
+        const aeMissing = shortfall(w.aeRequired, w.aeSubmitted, days);
+        const parts = [];
+        if (missing) parts.push(`${missing} משמרות`);
+        if (aeMissing) parts.push(`${aeMissing} משמרות צהריים/ערב`);
+        if (parts.length) lines.push(`שבוע ${label(w.weekStart)}–${label(w.weekEnd)}: חסרות ${parts.join(', ')}`);
+    }
+
+    const [y, m] = monthKey.split('-').map(Number);
+    const monthDays = Array.from({ length: new Date(Date.UTC(y, m, 0)).getUTCDate() }, (_, i) => addDays(`${monthKey}-01`, i));
+    const ofDow = (dow) => monthDays.filter(d => new Date(`${d}T00:00:00Z`).getUTCDay() === dow);
+    const { fridays, saturdays } = evaluateWeekendCompliance(profile, settings, monthKey, allSubmissions, []);
+    const friMissing = shortfall(fridays.required, fridays.submitted, ofDow(5));
+    const satMissing = shortfall(saturdays.required, saturdays.submitted, ofDow(6));
+    if (friMissing) lines.push(`חסרים ${friMissing} ימי שישי`);
+    if (satMissing) lines.push(`חסרים ${satMissing} ימי שבת`);
+
+    const splitMissing = [!fridays.morningMet && 'בוקר', !fridays.afternoonMet && 'צהריים'].filter(Boolean);
+    if (ofDow(5).some(isOpen) && splitMissing.length > ofDow(5).filter(isOff).length) {
+        for (const slot of splitMissing) lines.push(`חסרה משמרת ${slot} בשישי`);
+    }
+
+    return { met: !lines.length, monthKey, lines };
+}
+
+/**
  * Validates a batch of new shifts. Pure — caller supplies existing rows.
  *
  * @param {Array<{date: string, startTime: string, endTime: string}>} shifts   new shifts ('YYYY-MM-DD')
@@ -626,7 +679,6 @@ export function validateSubmission(shifts, profile, settings, existing, opts = {
     // Quota per week must account for shifts already submitted, so
     // bonus/full-day gating is evaluated per the specific week of each shift.
     const existingByWeek = tallyWeeks(existing).countByWeek; // distinct days per week
-    const accepted = []; // batch shifts that passed every per-shift rule (feeds the weekend gate)
     const requiredPerWeek = getRequiredShiftsPerWeek(profile, settings);
     const openMonths = new Set(getOpenMonthKeys(settings, now));
     const holidayByDate = {};
@@ -716,47 +768,7 @@ export function validateSubmission(shifts, profile, settings, existing, opts = {
             errors.push({ date: dateKey, code: 'DAY_FULL', message: `תאריך ${dateKey} מאויש — פתוח רק לעובדים שעמדו במכסה השבועית.` });
             continue;
         }
-        accepted.push({ dateKey, startTime });
-    }
-
-    if (!managerOverride) {
-        errors.push(...checkWeekendGate(accepted, profile, settings, existing, opts.vacations, now));
     }
 
     return { ok: errors.length === 0, errors };
-}
-
-const isWeekendKey = (dateKey) => {
-    const [y, m, d] = dateKey.split('-').map(Number);
-    const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
-    return dow === 5 || dow === 6;
-};
-
-/**
- * Weekend gate: Sun–Thu shifts in a month are accepted only once that
- * month's Friday/Saturday minimum is met by existing rows + this batch.
- * Friday/Saturday-only batches always pass, so the minimum can be filled first.
- */
-function checkWeekendGate(accepted, profile, settings, existing, vacations, now) {
-    const errors = [];
-    const months = [...new Set(accepted.filter(a => !isWeekendKey(a.dateKey)).map(a => a.dateKey.slice(0, 7)))];
-    for (const monthKey of months) {
-        const combined = [
-            ...(existing || []).filter(s => s.status !== SUBMISSION_STATUS.REJECTED),
-            ...accepted.map(a => ({ status: SUBMISSION_STATUS.SUBMITTED, dateKey: a.dateKey, startTime: a.startTime })),
-        ];
-        const gate = evaluateWeekendGate(profile, settings, monthKey, combined, vacations, now);
-        if (gate.met) continue;
-        const [y, m] = monthKey.split('-');
-        const missing = [];
-        if (gate.fridays.missing) missing.push(`ימי שישי ${gate.fridays.missing}`);
-        if (gate.saturdays.missing) missing.push(`ימי שבת ${gate.saturdays.missing}`);
-        errors.push({
-            date: null,
-            code: 'WEEKEND_MIN_REQUIRED',
-            monthKey,
-            message: `לא ניתן להגיש משמרות בימים א׳–ה׳ ל-${m}/${y} לפני השלמת דרישת סופ"ש. חסרים: ${missing.join(', ')}. אפשר להגיש אותם באותה הגשה.`,
-        });
-    }
-    return errors;
 }

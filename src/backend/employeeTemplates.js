@@ -25,6 +25,26 @@ export const EMPLOYEE_ACTION_KEYS = {
         label: 'ביטול שיבוץ למשמרת',
         placeholders: ['displayName', 'dow', 'date', 'portalLink'],
     },
+    employee_availability_approved: {
+        label: 'הגשה מתחת למכסה — אושרה',
+        placeholders: ['displayName', 'monthKey', 'commentLine'],
+    },
+    employee_availability_rejected: {
+        label: 'הגשה מתחת למכסה — לא אושרה, יש לערוך',
+        placeholders: ['displayName', 'monthKey', 'commentLine'],
+    },
+    manager_availability_approval: {
+        label: 'הגשה מתחת למכסה ממתינה לאישור מנהל',
+        placeholders: ['employeeName', 'monthKey'],
+    },
+    employee_vacation_approved: {
+        label: 'יום חופש אושר',
+        placeholders: ['displayName', 'date', 'commentLine'],
+    },
+    employee_vacation_rejected: {
+        label: 'יום חופש לא אושר',
+        placeholders: ['displayName', 'date', 'commentLine'],
+    },
     employee_submission_approved: {
         label: 'אישור הגשת משמרת',
         placeholders: ['displayName', 'dow', 'date', 'duty', 'portalLink'],

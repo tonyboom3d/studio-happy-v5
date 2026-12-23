@@ -74,6 +74,7 @@ import {
     mapTemplateRow,
 } from 'backend/whatsappTemplates.js';
 import { EMPLOYEE_ACTION_KEYS } from 'backend/employeeTemplates.js';
+import { listPendingRequests, decideRequest, notifyVacationDecision } from 'backend/availabilityRequests.js';
 import { enqueueNotification, flushOutbox, PRIORITY } from 'backend/notificationOutbox.js';
 import { shapeBoardDays } from 'backend/scheduleDayShape.js';
 import { loadTrainingCatalog, trainingList, withTrainings, saveTrainings } from 'backend/staffTrainings.js';
@@ -262,6 +263,7 @@ export const getStaffAdminData = webMethod(Permissions.SiteMember, async (monthK
         loadTrainingCatalog(),
     ]);
     const pendingVacationsTotal = pendingVacationsResult?.totalCount ?? 0;
+    const availabilityRequests = canManageEmployees ? await listPendingRequests() : [];
 
     const vacationsByEmployee = {};
     for (const v of (monthVacationsRaw || [])) {
@@ -377,7 +379,10 @@ export const getStaffAdminData = webMethod(Permissions.SiteMember, async (monthK
         },
         employees: withTrainings(employees, trainingCatalog),
         addonTrainings: trainingList(trainingCatalog),
-        pendingVacationsCount: canManageEmployees ? pendingVacationsTotal : 0,
+        pendingVacationsCount: canManageEmployees ? pendingVacationsTotal + availabilityRequests.length : 0,
+        availabilityRequests: availabilityRequests.map(r => ({
+            ...r, employeeName: board.rolesById[r.employeeId]?.displayName || '—',
+        })),
         workshopTypes: Object.values(board.typesById),
         workTypes: WORK_TYPES.map(value => ({ value, label: WORK_TYPE_LABELS[value] })),
         taskTypes: TASK_TYPES.map(value => ({ value, label: TASK_LABELS[value] })),
@@ -1319,6 +1324,7 @@ export const deleteEmployeeVacation = webMethod(Permissions.SiteMember, async (v
 export const approveEmployeeVacation = webMethod(Permissions.SiteMember, async (vacationId, managerComment) => {
     const { role } = await assertEmployeeAccess('manageEmployees');
     const result = await decideVacationRequest(vacationId, true, managerComment);
+    await notifyVacationDecision(result.vacation, true).catch(err => console.error('[staffAdminService] vacation notify:', err?.message || err));
     await publishSchedulingUpdate('vacation-updated', { employeeId: result.vacation?.employeeId });
     // console.log(`[staffAdminService] approveEmployeeVacation: ${vacationId} by ${role._id}`);
     return result;
@@ -1327,9 +1333,15 @@ export const approveEmployeeVacation = webMethod(Permissions.SiteMember, async (
 export const rejectEmployeeVacation = webMethod(Permissions.SiteMember, async (vacationId, managerComment) => {
     const { role } = await assertEmployeeAccess('manageEmployees');
     const result = await decideVacationRequest(vacationId, false, managerComment);
+    await notifyVacationDecision(result.vacation, false).catch(err => console.error('[staffAdminService] vacation notify:', err?.message || err));
     await publishSchedulingUpdate('vacation-updated', { employeeId: result.vacation?.employeeId });
     // console.log(`[staffAdminService] rejectEmployeeVacation: ${vacationId} by ${role._id}`);
     return result;
+});
+
+export const decideAvailabilityRequest = webMethod(Permissions.SiteMember, async (requestId, approve, managerComment) => {
+    await assertEmployeeAccess('manageEmployees');
+    return decideRequest(requestId, !!approve, managerComment);
 });
 
 // ---------------------------------------------------------------------------

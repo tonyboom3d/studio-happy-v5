@@ -26,7 +26,6 @@ import {
     submitAvailability,
     withdrawAvailability,
     updateSubmission,
-    requestDayOff,
 } from 'backend/employeeService.web.js';
 import {
     requestShiftChange,
@@ -70,6 +69,7 @@ import {
     deleteEmployeeVacation,
     approveEmployeeVacation,
     rejectEmployeeVacation,
+    decideAvailabilityRequest,
     listEmployeeUpcomingShifts,
     removeEmployeeUpcomingShifts,
     getWorkshopOrderGroups,
@@ -552,40 +552,18 @@ async function handlePortalAction(portalEl, detail) {
         }
 
         case 'submitCalendarSelection': {
-            const dayOffDates = payload?.dayOffDates || [];
-            const shifts = payload?.shifts || [];
-            let dayOffResult = null;
-            let availResult = null;
-            if (dayOffDates.length) dayOffResult = await requestDayOff(dayOffDates);
-            if (shifts.length) availResult = await submitAvailability(shifts);
-
-            // submitAvailability can resolve with { ok: false, errors } (e.g. validation/skill
-            // mismatch) instead of throwing — that must not be reported to the UI as a success.
-            if (shifts.length && availResult?.ok === false) {
-                const dayOffCount = dayOffResult?.created?.length || 0;
-                const reason = (availResult.errors || []).map(e => e.message).filter(Boolean)[0]
-                    || 'ההגשה נדחתה — בדקו את הכללים.';
+            const result = await submitAvailability(payload?.shifts || [], payload?.dayOffDates || []);
+            if (result.code === 'QUOTA_INCOMPLETE') {
+                pushActionResult(portalEl, { type, code: result.code, missing: result.missing });
+            } else if (!result.ok) {
                 pushActionResult(portalEl, {
                     type,
                     error: true,
-                    message: dayOffCount
-                        ? `${dayOffCount} בקשות חופש נשלחו, אך הגשת המשמרות נדחתה: ${reason}`
-                        : reason,
-                    dayOffCount,
+                    message: result.errors?.[0]?.message || 'ההגשה נדחתה — בדקו את הכללים.',
                 });
-                refreshPortal = true;
-                refreshAdmin = !!__epLastAdminMonth;
-                break;
+            } else {
+                pushActionResult(portalEl, { type, ...result });
             }
-
-            pushActionResult(portalEl, {
-                type,
-                ok: true,
-                dayOffCount: dayOffResult?.created?.length || 0,
-                inserted: availResult?.inserted || 0,
-                standby: availResult?.standby || 0,
-                autoApproved: availResult?.autoApproved || [],
-            });
             break;
         }
 
@@ -743,6 +721,13 @@ async function handlePortalAction(portalEl, detail) {
             pushActionResult(portalEl, { type, ...result });
             refreshAdmin = true;
             await loadAndPushVacations(portalEl);
+            break;
+        }
+
+        case 'adminDecideAvailability': {
+            const result = await decideAvailabilityRequest(payload?.requestId, !!payload?.approve, payload?.managerComment || '');
+            pushActionResult(portalEl, { type, ...result });
+            refreshAdmin = true;
             break;
         }
 

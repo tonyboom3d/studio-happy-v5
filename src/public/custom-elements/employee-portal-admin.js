@@ -1985,6 +1985,29 @@ function renderVacationFilters(ce, d) {
     </div>`;
 }
 
+/** Below-quota submissions awaiting approval. */
+function renderAvailabilityRequests(d) {
+    const list = d.availabilityRequests || [];
+    if (!list.length) return '';
+    const rows = list.map(r => `
+        <tr>
+            <td>${esc(r.employeeName)}</td>
+            <td>${r.dayOffDates.map(k => esc(fmtDate(k))).join('<br>') || '—'}</td>
+            <td>${r.shifts.map(s => `${esc(fmtDate(s.date))} ${esc(s.startTime)}–${esc(s.endTime)}`).join('<br>') || '—'}</td>
+            <td>${r.missing.map(esc).join('<br>')}</td>
+            <td><input id="epaReq_${esc(r.id)}" placeholder="הערה לעובד/ת"></td>
+            <td class="epa-sub-actions">
+                <button class="epa-btn primary" data-action="admin-approve-availability" data-request="${esc(r.id)}">אישור</button>
+                <button class="epa-btn danger" data-action="admin-reject-availability" data-request="${esc(r.id)}">דחייה</button>
+            </td>
+        </tr>`).join('');
+    return `<section class="epa-panel">
+        <div class="epa-panel-title"><h3>הגשות מתחת למכסה — ממתינות לאישור (${list.length})</h3></div>
+        <div class="epa-table-wrap"><table class="epa-table"><thead><tr><th>עובד/ת</th><th>חופשים</th><th>משמרות</th><th>חוסרים</th><th>הערה</th><th></th></tr></thead>
+            <tbody>${rows}</tbody></table></div>
+    </section>`;
+}
+
 function renderVacationsPage(ce, d) {
     const head = `<div class="epa-page-head"><div><h2>חופשות</h2><p>חופשות מאושרות ופטורות מדרישת הגשה — ובקשות חופש ממתינות לאישור מעובדים</p></div>
         ${ce._vacationsData ? `<button class="epa-btn primary" data-action="admin-new-vacation">חופשה חדשה +</button>` : ''}</div>`;
@@ -2033,7 +2056,7 @@ function renderVacationsPage(ce, d) {
             <td><span class="epa-badge ${v.status === 'APPROVED' ? 'ok' : 'miss'}">${statusLabel[v.status] || esc(v.status)}</span></td>
             <td><button class="epa-btn danger" data-action="admin-delete-vacation" data-vacation="${esc(v.id)}">מחיקה</button></td>
         </tr>`).join('');
-    return `${head}${filters}${pendingSection}
+    return `${head}${filters}${renderAvailabilityRequests(d)}${pendingSection}
         <section class="epa-panel">
             <div class="epa-panel-title"><h3>חופשות (${filtered.length})</h3></div>
             <div class="epa-table-wrap"><table class="epa-table"><thead><tr><th>עובד/ת</th><th>טווח תאריכים</th><th>הערות</th><th>סטטוס</th><th></th></tr></thead>
@@ -3301,6 +3324,14 @@ export function handleAdminClick(ce, action, target) {
             ce._startBusy('דוחה בקשת חופש…');
             ce._dispatch('adminRejectVacation', { vacationId: target.dataset.vacation });
             return true;
+        case 'admin-approve-availability':
+        case 'admin-reject-availability': {
+            const requestId = target.dataset.request;
+            const managerComment = ce.querySelector(`#epaReq_${requestId}`)?.value || '';
+            ce._startBusy('מעדכן את ההגשה…');
+            ce._dispatch('adminDecideAvailability', { requestId, approve: action === 'admin-approve-availability', managerComment });
+            return true;
+        }
         case 'admin-save-rule': {
             const card = target.closest('.epa-rule-card');
             const patch = {};

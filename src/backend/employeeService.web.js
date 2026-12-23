@@ -36,6 +36,7 @@ import {
     evaluatePeriodQuota,
     getUpcomingPeriods,
     validateSubmission,
+    evaluateSubmissionGate,
     normalizeWorkType,
     WORK_TYPE_LABELS,
     SHIFT_MIN_TIME,
@@ -45,11 +46,9 @@ import {
 import {
     buildBoard,
     personalDayState,
-    resolvePlacement,
     publishSchedulingUpdate,
     loadSettings as loadEngineSettings,
     loadWorkshopTypeMap,
-    runScheduling,
     isAssignedToSession,
     OFFER_KIND,
     OFFER_STATUS,
@@ -57,7 +56,9 @@ import {
 import { getRoleSkillWorkshopIds, loadRoleWithSkills } from 'backend/staffRoles.js';
 import { loadMyChangeRequests } from 'backend/shiftChangeRequests.js';
 import { loadMySwapRequests } from 'backend/shiftSwaps.js';
-import { loadVacationsForEmployee, loadVacationHistoryForEmployee, requestEmployeeDaysOff } from 'backend/vacations.js';
+import { loadVacationsForEmployee, loadVacationHistoryForEmployee, requestEmployeeDaysOff, VACATION_STATUS } from 'backend/vacations.js';
+import { insertAvailabilityShifts } from 'backend/availabilityInsert.js';
+import { loadEmployeeRequests, createRequest, closeRejectedRequests, REQUEST_STATUS } from 'backend/availabilityRequests.js';
 import { loadAddonsCatalog } from 'backend/quoteCore.js';
 import { effectiveDuties, dutiesEmoji, namedDuties } from 'public/custom-elements/quote-duties/staffDuties.js';
 
@@ -122,6 +123,16 @@ async function loadMySubmissions(roleId, now = new Date()) {
         .find(SA)
         .catch(() => ({ items: [] }));
     return result.items || [];
+}
+
+/** Submission row → shape expected by availabilityRules. */
+function toRuleRow(item) {
+    return {
+        status: item.status,
+        dateKey: toDateKey(item.date),
+        monthKey: item.monthKey || toMonthKey(item.date),
+        startTime: item.startTime || '',
+    };
 }
 
 function mapSubmission(item) {
@@ -550,12 +561,13 @@ export const getMyPortalData = webMethod(Permissions.Anyone, async () => {
         throw new Error('ACCESS_DENIED: Employee profile is inactive.');
     }
 
-    const [rawSubmissions, changeRequests, mySwapRequests, vacations, myVacations] = await Promise.all([
+    const [rawSubmissions, changeRequests, mySwapRequests, vacations, myVacations, requests] = await Promise.all([
         loadMySubmissions(roleRow._id, now),
         loadMyChangeRequests(roleRow._id),
         loadMySwapRequests(roleRow._id),
         loadVacationsForEmployee(roleRow._id),
         loadVacationHistoryForEmployee(roleRow._id),
+        loadEmployeeRequests(roleRow._id),
     ]);
     const submissions = rawSubmissions.map(mapSubmission);
     const scheduled = submissions.filter(s => s.status === SUBMISSION_STATUS.SCHEDULED);
@@ -707,6 +719,9 @@ export const getMyPortalData = webMethod(Permissions.Anyone, async () => {
         changeRequests,
         mySwapRequests,
         myVacations,
+        availabilityRequests: requests.filter(r =>
+            (r.status === REQUEST_STATUS.PENDING || r.status === REQUEST_STATUS.REJECTED)
+            && r.monthKeys.some(m => m >= toMonthKey(now))),
         serverNow: now.toISOString(),
     };
 });
@@ -721,10 +736,12 @@ export const requestDayOff = webMethod(Permissions.Anyone, async (dates, notes) 
 });
 
 /**
- * Submits a batch of availability shifts.
+ * Submits availability shifts + day-off marks. Below the monthly minimum:
+ * held for manager approval only if the days off complete it, otherwise blocked.
  * @param {Array<{date: string, startTime: string, endTime: string, notes?: string}>} shifts
+ * @param {string[]} [dayOffDates]
  */
-export const submitAvailability = webMethod(Permissions.Anyone, async (shifts) => {
+export const submitAvailability = webMethod(Permissions.Anyone, async (shifts, dayOffDates) => {
     const { member, role } = await assertEmployeeAccess('submitAvailability');
     const now = new Date();
 
@@ -736,16 +753,13 @@ export const submitAvailability = webMethod(Permissions.Anyone, async (shifts) =
         throw new Error('ACCESS_DENIED: Employee profile is inactive.');
     }
 
-    const [existingRaw, vacations] = await Promise.all([
+    const [existingRaw, vacationHistory, requests] = await Promise.all([
         loadMySubmissions(roleRow._id, now),
-        loadVacationsForEmployee(roleRow._id),
+        loadVacationHistoryForEmployee(roleRow._id),
+        loadEmployeeRequests(roleRow._id),
     ]);
-    const existing = existingRaw.map(item => ({
-        status: item.status,
-        dateKey: toDateKey(item.date),
-        monthKey: item.monthKey || toMonthKey(item.date),
-        startTime: item.startTime || '',
-    }));
+    const vacations = vacationHistory.filter(v => v.status === VACATION_STATUS.APPROVED);
+    const existing = existingRaw.map(toRuleRow);
 
     const cleanShifts = (Array.isArray(shifts) ? shifts : []).map(s => ({
         date: String(s?.date || '').trim(),
@@ -753,88 +767,61 @@ export const submitAvailability = webMethod(Permissions.Anyone, async (shifts) =
         endTime: String(s?.endTime || settings.defaultShiftEnd).trim(),
         notes: typeof s?.notes === 'string' ? s.notes.slice(0, 500) : '',
     }));
+    const todayKey = toDateKey(now);
+    const daysOff = [...new Set(Array.isArray(dayOffDates) ? dayOffDates : [])]
+        .filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d) && d > todayKey).sort();
+    const reject = (message) => ({ ok: false, errors: [{ date: null, message }], inserted: 0 });
 
-    const validation = validateSubmission(cleanShifts, roleRow, settings, existing, { now, vacations });
-    if (!validation.ok) {
-        return { ok: false, errors: validation.errors, inserted: 0 };
+    if (cleanShifts.length || !daysOff.length) {
+        const validation = validateSubmission(cleanShifts, roleRow, settings, existing, { now, vacations });
+        if (!validation.ok) return { ok: false, errors: validation.errors, inserted: 0 };
     }
 
-    // Placement decided at click time against a consistent capacity snapshot:
-    // OPEN/FREE day → SUBMITTED, skill-matched-but-full → STANDBY (waiting
-    // list). Lacking a matching skill no longer blocks submission — it's
-    // simply submitted as pending, same as any other day.
-    const batchDates = cleanShifts.map(s => s.date).sort();
-    const board = await buildBoard(batchDates[0], batchDates[batchDates.length - 1], { consistent: true });
-    const mySkills = getRoleSkillWorkshopIds(roleRow);
-
-    const placements = {};
-    for (const shift of cleanShifts) {
-        placements[shift.date] = resolvePlacement(board.days[shift.date], mySkills) || SUBMISSION_STATUS.SUBMITTED;
+    const months = [...new Set([...cleanShifts.map(s => s.date), ...daysOff].map(d => d.slice(0, 7)))];
+    const hasRequest = (monthKey, status) => requests.some(r => r.status === status && r.monthKeys.includes(monthKey));
+    if (months.some(m => hasRequest(m, REQUEST_STATUS.PENDING))) {
+        return reject('כבר קיימת הגשה שממתינה לאישור מנהל/ת לחודש זה.');
     }
 
-    const staffId = refId(roleRow.connectedStaff);
-    let inserted = 0;
-    let standby = 0;
-    const insertedIds = [];
-    for (const shift of cleanShifts) {
-        // Stored at UTC noon so the calendar day is stable in Israel time.
-        const row = await wixData.insert('AvailabilitySubmissions', {
-            employeeId: roleRow._id,
-            staffId,
-            date: new Date(`${shift.date}T12:00:00Z`),
-            startTime: shift.startTime,
-            endTime: shift.endTime,
-            hours: shiftHours(shift.startTime, shift.endTime),
-            status: placements[shift.date],
-            monthKey: shift.date.slice(0, 7),
-            managerOverride: false,
-            workType: 'WORKSHOP',
-            notes: shift.notes,
-            autoApproved: false,
-        }, SA);
-        insertedIds.push({ id: row._id, date: shift.date });
-        inserted++;
-        if (placements[shift.date] === SUBMISSION_STATUS.STANDBY) standby++;
-    }
+    const combined = [
+        ...existing,
+        ...cleanShifts.map(s => ({ status: SUBMISSION_STATUS.SUBMITTED, dateKey: s.date, startTime: s.startTime })),
+    ];
+    const gateFor = (monthKey, off) => evaluateSubmissionGate(roleRow, settings, monthKey, combined, off, now);
+    const unmet = months
+        .filter(m => !hasRequest(m, REQUEST_STATUS.APPROVED))
+        .map(m => gateFor(m, vacations))
+        .filter(g => !g.met);
 
-    // Auto-approve mode: run the engine immediately — but only workshop types
-    // that already have active customers (paid WorkshopOrders and/or Wix
-    // Bookings) and a skill match get scheduled; empty calendar slots stay
-    // SUBMITTED until a booking arrives or a manager assigns manually.
-    let autoApproved = [];
-    if (settings.autoApproveShifts !== false) {
-        await runScheduling(batchDates[0], batchDates[batchDates.length - 1]).catch(err =>
-            console.error('[employeeService] post-submit runScheduling failed:', err?.message || err));
+    // Quota met → shifts go in, days off become a regular vacation request.
+    if (unmet.length) {
+        const pendingOff = vacationHistory.filter(v => v.status === VACATION_STATUS.PENDING);
+        const allOff = [...vacations, ...pendingOff, ...daysOff.map(d => ({ startDate: d, endDate: d }))];
+        const remaining = unmet.flatMap(g => gateFor(g.monthKey, allOff).lines);
 
-        // Any of this batch's rows the engine flipped straight to SCHEDULED
-        // matched an open customer booking instantly — flag + surface them so
-        // the UI can highlight the bypass of the 30-min free-edit window.
-        const ids = insertedIds.map(x => x.id);
-        const refreshed = await wixData.query('AvailabilitySubmissions')
-            .hasSome('_id', ids)
-            .eq('status', SUBMISSION_STATUS.SCHEDULED)
-            .find(SA).catch(() => ({ items: [] }));
-        if (refreshed.items?.length) {
-            const assignments = await wixData.query('ShiftAssignments')
-                .hasSome('submissionId', refreshed.items.map(r => r._id))
-                .find(SA).catch(() => ({ items: [] }));
-            const workshopBySubmissionId = {};
-            for (const a of (assignments.items || [])) workshopBySubmissionId[a.submissionId] = a.workshopName;
-
-            for (const row of refreshed.items) {
-                await wixData.update('AvailabilitySubmissions', { ...row, autoApproved: true }, SA).catch(() => null);
-                autoApproved.push({
-                    id: row._id,
-                    date: toDateKey(row.date),
-                    workshopName: workshopBySubmissionId[row._id] || 'סדנה',
-                });
-            }
+        // Days off complete the quota → everything waits for the manager.
+        if (!remaining.length) {
+            const dayOffDates = [...new Set([...daysOff,
+                ...pendingOff.map(v => v.startDate).filter(d => months.includes(d.slice(0, 7)))])].sort();
+            await createRequest(roleRow, {
+                monthKeys: months, shifts: cleanShifts, dayOffDates, missing: unmet.flatMap(g => g.lines),
+            });
+            await closeRejectedRequests(requests, months);
+            await publishSchedulingUpdate('availability-request', { employeeId: roleRow._id });
+            return { ok: true, held: true, errors: [], inserted: 0 };
+        }
+        if (cleanShifts.length) {
+            return { ok: false, code: 'QUOTA_INCOMPLETE', missing: remaining, errors: [], inserted: 0 };
         }
     }
 
-    await publishSchedulingUpdate('submission', { dates: batchDates });
-    // console.log(`[employeeService] submitAvailability: role=${roleRow._id} inserted=${inserted} standby=${standby} autoApproved=${autoApproved.length}`);
-    return { ok: true, errors: [], inserted, standby, placements, autoApproved };
+    const dayOffCount = daysOff.length
+        ? (await requestEmployeeDaysOff(roleRow, daysOff)).created.length
+        : 0;
+    const result = await insertAvailabilityShifts(roleRow, settings, cleanShifts);
+    if (cleanShifts.length) await closeRejectedRequests(requests, months);
+    await publishSchedulingUpdate('submission', { dates: result.dates });
+    return { ok: true, errors: [], dayOffCount, ...result };
 });
 
 /** Withdraws a future, not-yet-scheduled submission owned by the caller. */
@@ -855,6 +842,20 @@ export const withdrawAvailability = webMethod(Permissions.Anyone, async (submiss
     }
     if (!isWithinEditWindow(item)) {
         throw new Error('FORBIDDEN: חלפו 30 הדקות לעריכה חופשית — יש לשלוח בקשת מחיקה שתאושר על ידי מנהל/ת.');
+    }
+
+    // Withdrawal must not drop a completed month below the minimum.
+    const monthKey = item.monthKey || toMonthKey(item.date);
+    const [settings, rows, vacations, requests] = await Promise.all([
+        loadSettings(),
+        loadMySubmissions(roleRow._id),
+        loadVacationsForEmployee(roleRow._id),
+        loadEmployeeRequests(roleRow._id),
+    ]);
+    const gate = (list) => evaluateSubmissionGate(roleRow, settings, monthKey, list.map(toRuleRow), vacations).met;
+    const approved = requests.some(r => r.status === REQUEST_STATUS.APPROVED && r.monthKeys.includes(monthKey));
+    if (!approved && gate(rows) && !gate(rows.filter(r => r._id !== submissionId))) {
+        throw new Error('FORBIDDEN: ביטול המשמרת יוריד אותך מתחת למכסת המינימום. הגישו קודם משמרת חלופית.');
     }
 
     await wixData.remove('AvailabilitySubmissions', submissionId, SA);

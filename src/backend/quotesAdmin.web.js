@@ -20,12 +20,13 @@ import { NET_TERM_OPTIONS, PAY_BY_DATE, netDays, netDueDate, isCustomDue, isDefe
 import {
     renderTemplate, sanitizeHtml, PLACEHOLDERS, FIELD_OPTIONS, DEFAULT_TEMPLATE_FIELDS, OPTIONAL_FIELDS, buildTemplateHtml, parseTemplateConfig,
 } from 'backend/quoteTemplates.js';
+import { QUOTE_RUG_SIZES, syncQuoteRugSize } from 'backend/quoteSketches.js';
 
 const SA = { suppressAuth: true, suppressHooks: true };
 
 const EDITABLE_FIELDS = [
     'customerName', 'customerEmail', 'customerPhone', 'companyName', 'companyRole', 'eventLocation', 'eventAddress',
-    'participants', 'adults', 'eventDate', 'eventStartTime', 'eventEndTime', 'workshopId', 'requestedWorkshop', 'workshopClosed',
+    'participants', 'adults', 'eventDate', 'eventStartTime', 'eventEndTime', 'workshopId', 'requestedWorkshop', 'workshopClosed', 'rugSize',
     'requiredInstructors', 'extras', 'basePrice', 'priceOverride', 'depositType', 'depositValue', 'eventType',
     'balanceDueDate', 'netTermDays', 'expiresAt', 'allowOnlinePayment', 'allowBankTransfer', 'notes', 'notesVisibleToStaff', 'assignedStaffIds', 'staffDuties', 'templateId',
     ...VENUE_FIELDS,
@@ -79,6 +80,7 @@ export const updateQuote = webMethod(Permissions.Admin, async (quoteId, patch = 
     if (!Object.keys(changes).length) return { quote, changed: [] };
 
     DATE_FIELDS.forEach((k) => { if (k in changes) changes[k] = toDate(changes[k]); });
+    if (changes.rugSize && !QUOTE_RUG_SIZES.includes(changes.rugSize)) throw new Error('VALIDATION:גודל השטיח אינו תקין.');
     if ('netTermDays' in changes) {
         changes.netTermDays = Number(changes.netTermDays) || 0;
         if (changes.netTermDays && ![PAY_BY_DATE, ...NET_TERM_OPTIONS].includes(changes.netTermDays)) throw new Error('VALIDATION:תנאי התשלום אינם תקינים.');
@@ -142,6 +144,7 @@ export const updateQuote = webMethod(Permissions.Admin, async (quoteId, patch = 
     }
 
     let saved = await wixData.update('Quotes', next, SA);
+    if ('rugSize' in changes || 'requestedWorkshop' in changes) await syncQuoteRugSize(saved);
     const actor = await getActor(actorName);
     const diff = await diffQuote(quote, saved, Object.keys(changes).filter((k) => k !== 'templateBodyHtml')).catch(() => []);
     if (diff.length) await writeQuoteLog(quoteId, 'quote_updated', { changes: diff }, actor);

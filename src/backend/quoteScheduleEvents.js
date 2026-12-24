@@ -2,6 +2,7 @@
 import wixData from 'wix-data';
 import { toDateKey } from 'backend/availabilityRules.js';
 import { venueModeOf } from 'backend/quoteVenue.js';
+import { quoteRugSize } from 'backend/quoteSketches.js';
 import { loadAddonsCatalog } from 'backend/quoteCore.js';
 import { effectiveDuties } from 'public/custom-elements/quote-duties/staffDuties.js';
 
@@ -53,6 +54,7 @@ function mapEvent(q, catalog) {
         people: kids + adults,
         required: Number(q.requiredInstructors) || 0,
         workshop: q.requestedWorkshop || '',
+        rugSize: quoteRugSize(q),
         quoteNotes: q.notes || '',
         notesVisible: !!q.notesVisibleToStaff,
         customerNotes: q.customerNotes || '',

@@ -33,6 +33,7 @@ function cardBody(cal, ev, card) {
             ['תאריך', esc(fmtDayLong(ev.dateKey))],
             ['שעה', time ? `<span dir="ltr">${esc(time)}</span>` : ''],
             ['סדנה', esc(q.workshop || '')],
+            ['הערות סדנה', q.rugSize ? esc(`גודל שטיח: ${q.rugSize.replace('x', '×')} ס״מ`) : ''],
             ['מתכונת', d.workshopClosed ? 'סדנה סגורה' : 'סדנה פתוחה'],
             ['ילדים', String(q.children || 0)],
             ['מלווים', String(q.adults || 0)],

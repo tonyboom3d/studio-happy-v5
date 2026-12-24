@@ -841,11 +841,11 @@ class QuotesDashboard extends HTMLElement {
         if (!locked && d.hasDeposit && !(Number(d.depositValue) > 0)) { this.s.tab = 'pricing'; await this.fail('יש להזין סכום מקדמה, או לכבות את המקדמה'); return false; }
         if (!locked && dueMode(d) === PAY_BY_DATE && !d.hasDeposit && !d.balanceDueDate) { this.s.tab = 'dates'; this.calState().target = 'balanceDueDate'; await this.fail('יש לבחור תאריך תשלום'); return false; }
         const patch = locked
-            ? { notes: d.notes || '', notesVisibleToStaff: !!d.notesVisibleToStaff }
+            ? { notes: d.notes || '', notesVisibleToStaff: !!d.notesVisibleToStaff, rugSize: d.rugSize || '' }
             : {
                 customerName: d.customerName, customerEmail: d.customerEmail, customerPhone: d.customerPhone, companyName: d.companyName,
                 eventType: d.eventType === 'birthday' ? 'birthday' : 'event',
-                requestedWorkshop: (d.workshops || []).join(', '),
+                requestedWorkshop: (d.workshops || []).join(', '), rugSize: d.rugSize || '',
                 participants: num(d.participants) ?? 0, adults: num(d.adults) ?? 0, eventDate: d.eventDate || null,
                 eventStartTime: d.eventStartTime || '', eventEndTime: d.eventEndTime || '', workshopClosed: !!d.workshopClosed,
                 requiredInstructors: num(d.requiredInstructors) ?? 0, extras: d.extras, basePrice: num(d.basePrice) ?? 0,
@@ -1344,6 +1344,12 @@ class QuotesDashboard extends HTMLElement {
             ${box}<div class="tags">${tags || '<span class="sub">לא נבחרו סדנאות</span>'}</div></div>`;
     }
 
+    rugSizePicker(d, disabled) {
+        if (!/טאפטינג|טפטינג|טופטינג|tuft/i.test((d.workshops || []).join(','))) return '';
+        const opts = ['35x35', '60x60', '90x90'].map((v) => `<option value="${v}"${d.rugSize === v ? ' selected' : ''}>${v.replace('x', '×')} ס״מ</option>`).join('');
+        return `<label>גודל שטיח<select data-f="rugSize"${disabled ? ' disabled' : ''}><option value="">לא נבחר</option>${opts}</select></label>`;
+    }
+
     staffPicker(dt, d, blocked) {
         if (dt.staffLoading) return '<div class="sub">טוען עובדים...</div>';
         if (!dt.staff.length) return '<div class="sub">אין עובדים פעילים</div>';
@@ -1516,7 +1522,7 @@ class QuotesDashboard extends HTMLElement {
                 <div class="sub" style="margin-top:6px">${esc(q.signerName || '')}${q.signerEmail ? ` · ${esc(q.signerEmail)}` : ''}${q.signerPhone ? ` · ${esc(q.signerPhone)}` : ''}${q.signedAt ? ` · נחתם ${dmyTime(q.signedAt)}` : ''}</div>
                 <a href="${esc(dt.signatureUrl)}" target="_blank" rel="noopener">פתיחה בגודל מלא</a></div>`) : '';
             return tplPane + sigPane + pane('👤 פרטי לקוח', `<div class="grid">${f('customerName', 'שם מלא')}${f('customerPhone', 'טלפון', 'tel')}${f('customerEmail', 'אימייל', 'email')}${f('companyName', 'חברה')}</div>`)
-                + pane('🎨 סדנאות', this.workshopPicker(d, locked))
+                + pane('🎨 סדנאות', this.workshopPicker(d, locked) + this.rugSizePicker(d, q.status === 'cancelled'))
                 + (q.customerNotes ? pane('💬 הערות הלקוח', `<div class="lockmsg" style="background:#f8fafc;color:#334155;margin:0">${esc(q.customerNotes)}</div>`) : '');
         }
         if (tab === 'event') {

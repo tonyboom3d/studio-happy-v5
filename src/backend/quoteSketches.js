@@ -34,6 +34,18 @@ export function quoteAttachKind(quote) {
     return null;
 }
 
+export const QUOTE_RUG_SIZES = ['35x35', '60x60', '90x90'];
+
+/** Rug size chosen on a tufting quote, '' otherwise. */
+export const quoteRugSize = (quote) => (quoteAttachKind(quote) === 'tufting' && QUOTE_RUG_SIZES.includes(quote?.rugSize) ? quote.rugSize : '');
+
+/** Mirrors the quote's rug size onto an existing shadow order. */
+export async function syncQuoteRugSize(quote) {
+    const order = await wixData.get('WorkshopOrders', quoteOrderId(quote._id), SAC).catch(() => null);
+    if (!order) return;
+    await wixData.update('WorkshopOrders', { ...order, quoteRugSize: quoteRugSize(quote) }, SA);
+}
+
 /** "2026-12-21T17:00:00" (Asia/Jerusalem wall clock) → Date. */
 function israelLocalToDate(localIso) {
     const [datePart, timePart] = String(localIso).split('T');
@@ -69,6 +81,7 @@ function buildShadowOrder(quote, kind) {
         adults: kids + adults,
         children: 0, // no "parent + child" rugs in a private event
         rugCount: Math.max(1, kids || adults),
+        quoteRugSize: quoteRugSize(quote),
         basePrice: 0,
         paidTotal: 0,
         organizerName: quote.customerName || '',

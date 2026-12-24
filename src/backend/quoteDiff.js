@@ -6,7 +6,7 @@ const SA = { suppressAuth: true, suppressHooks: true };
 const LABELS = {
     customerName: 'שם לקוח', customerEmail: 'אימייל', customerPhone: 'טלפון', companyName: 'חברה', companyRole: 'תפקיד',
     eventLocation: 'מיקום', eventAddress: 'כתובת', participants: 'משתתפים', adults: 'מלווים', eventDate: 'תאריך אירוע',
-    eventStartTime: 'שעת התחלה', eventEndTime: 'שעת סיום', requestedWorkshop: 'סדנאות', workshopClosed: 'סדנה סגורה', requiredInstructors: 'מדריכים נדרשים',
+    eventStartTime: 'שעת התחלה', eventEndTime: 'שעת סיום', requestedWorkshop: 'סדנאות', rugSize: 'גודל שטיח', workshopClosed: 'סדנה סגורה', requiredInstructors: 'מדריכים נדרשים',
     basePrice: 'מחיר סדנה לילד', priceOverride: 'סכום מלא מותאם', depositType: 'סוג מקדמה', depositValue: 'ערך מקדמה',
     netTermDays: 'תנאי תשלום', balanceDueDate: 'מועד תשלום יתרה', expiresAt: 'תוקף ההצעה', allowOnlinePayment: 'תשלום מקוון',
     allowBankTransfer: 'העברה בנקאית', notes: 'הערות פנימיות', notesVisibleToStaff: 'הערות מוצגות לעובדים', extras: 'תוספות', assignedStaffIds: 'צוות משובץ',

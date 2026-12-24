@@ -322,6 +322,7 @@ function renderQuoteDrawer(cal, ev) {
     const st = eventStaffState(cal, ev);
     const rows = [
         ['סדנה', q.workshop || 'לא נבחרה'],
+        ['הערות סדנה', q.rugSize ? `גודל שטיח: ${q.rugSize.replace('x', '×')} ס״מ` : ''],
         ['מיקום', q.outside ? 'מחוץ לסטודיו' : 'בסטודיו'],
         ['כתובת', q.address],
         ['הערות לכתובת', q.notes],

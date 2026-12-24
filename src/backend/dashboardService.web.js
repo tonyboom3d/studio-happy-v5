@@ -44,6 +44,9 @@ import {
     sendQuoteSketchLink,
     isQuoteOrderId,
     quoteIdFromOrderId,
+    QUOTE_RUG_SIZES,
+    quoteRugSize,
+    syncQuoteRugSize,
 } from 'backend/quoteSketches.js';
 import { writeQuoteLog } from 'backend/quoteLog.js';
 import { venueModeOf } from 'backend/quoteVenue.js';
@@ -282,6 +285,7 @@ function mapCalendarQuote(quote, staffNames, attach = null, catalog = []) {
                 quoteNumber: quote.quoteNumber || '',
                 tag: birthday ? 'יום הולדת' : 'אירוע פרטי',
                 workshop: quote.requestedWorkshop || '',
+                rugSize: quoteRugSize(quote),
                 closed: !!quote.workshopClosed,
                 address: [quote.eventLocation, quote.eventAddress].filter(Boolean).join(', '),
                 outsideStudio: venueModeOf(quote) === 'outside',
@@ -1035,7 +1039,7 @@ function mapSketch(sel, participantsForOrder, order, productWixImageById = {}) {
         id: sel._id,
         img: resolveSketchDisplayImage(sel, productWixImageById),
         wixFileUrl: resolveSketchWixFileUrl(sel, productWixImageById),
-        size: sel.canvasSize || '60x60',
+        size: order?.quoteRugSize || sel.canvasSize || '60x60',
         status: normalizeSketchStatus(sel.sketchStatus),
         source: sel.source || 'catalog',
         frameType: sel.frameType || null,
@@ -2489,9 +2493,20 @@ async function countSession90Reserved(sessionId, excludeSelectionId) {
  */
 export const updateSketchSize = webMethod(Permissions.SiteMember, async (orderId, sketchId, newSize, note, options) => {
     await assertPermission('manageOrdersSystem');
+    const cleanNote = String(note || '').trim().slice(0, 300);
+
+    // Quote workshops: one rug size for the whole workshop.
+    if (isQuoteOrderId(orderId)) {
+        if (!QUOTE_RUG_SIZES.includes(newSize)) throw new Error(`INVALID_SIZE:${newSize}`);
+        const quote = await wixData.get('Quotes', quoteIdFromOrderId(orderId), SA_CONSISTENT);
+        if (!quote) throw new Error('Quote not found');
+        const saved = await wixData.update('Quotes', { ...quote, rugSize: newSize }, SA);
+        await syncQuoteRugSize(saved);
+        await logOrderAction(orderId, `גודל השטיח לסדנה שונה ל-${newSize} על ידי מנהל${cleanNote ? ` — הערה: ${cleanNote}` : ''}`, options?.user);
+        return { rugSize: newSize };
+    }
 
     if (!SKETCH_SIZES.includes(newSize)) throw new Error(`INVALID_SIZE:${newSize}`);
-    const cleanNote = String(note || '').trim().slice(0, 300);
 
     const sel = await wixData.get('SketchSelections', sketchId, SA_CONSISTENT);
     if (!sel) throw new Error('Sketch not found');

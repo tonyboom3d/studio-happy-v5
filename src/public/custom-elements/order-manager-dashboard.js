@@ -444,8 +444,9 @@ var __wdTemplateHtml = `
             </div>
             <div class="p-5 flex flex-col gap-3">
                 <p id="sketchSizeCurrent" class="text-xs text-gray-500"></p>
+                <label id="sketchSize35Row" class="hidden flex items-center gap-2 border border-gray-200 rounded-lg p-2.5 cursor-pointer text-sm"><input type="radio" name="sketchSizeChoice" value="35x35" onchange="refreshSketchSizeChoice()"><span dir="ltr">35x35</span></label>
                 <label class="flex items-center gap-2 border border-gray-200 rounded-lg p-2.5 cursor-pointer text-sm"><input type="radio" name="sketchSizeChoice" value="60x60" onchange="refreshSketchSizeChoice()"><span dir="ltr">60x60</span></label>
-                <label class="flex items-center gap-2 border border-gray-200 rounded-lg p-2.5 cursor-pointer text-sm"><input type="radio" name="sketchSizeChoice" value="90x90" onchange="refreshSketchSizeChoice()"><span dir="ltr">90x90</span><span class="text-[11px] text-gray-500">(יסומן כשולם)</span></label>
+                <label class="flex items-center gap-2 border border-gray-200 rounded-lg p-2.5 cursor-pointer text-sm"><input type="radio" name="sketchSizeChoice" value="90x90" onchange="refreshSketchSizeChoice()"><span dir="ltr">90x90</span><span id="sketchSizePaidHint" class="text-[11px] text-gray-500">(יסומן כשולם)</span></label>
                 <textarea id="sketchSizeNote" rows="2" maxlength="300" class="compact-input w-full bg-gray-50" placeholder="הערה (למשל: שולם דרך הביט)"></textarea>
                 <button id="saveSketchSizeBtn" onclick="saveSketchSize()" class="bg-primary hover:bg-primary-hover text-white font-medium py-2 rounded-lg disabled:opacity-40 disabled:cursor-not-allowed">שמור שינוי</button>
             </div>
@@ -3562,7 +3563,8 @@ function __wdInjectGlobalAssets() {
             const notes = d.systemNotes ? `<div class="mt-3 bg-amber-50 border border-amber-100 rounded-lg p-3 text-sm text-amber-900"><strong class="block mb-0.5 text-xs text-amber-700">הערות מערכת</strong>${escapeHtml(d.systemNotes)}</div>` : '';
             const dutyRows = (d.duties || []).map((x) => `<div class="text-sm text-gray-800">${escapeHtml(x.emoji)} <strong>${escapeHtml(x.title)}:</strong> ${escapeHtml(x.names.join(', ') || 'לא שובץ')}</div>`).join('');
             const duties = dutyRows ? `<div class="mt-3 bg-emerald-50 border border-emerald-100 rounded-lg p-3"><strong class="block mb-1 text-xs text-emerald-700">מי עושה מה</strong>${dutyRows}</div>` : '';
-            return `<div class="px-8 pt-5 pb-4 w-full"><h4 class="text-sm font-bold text-gray-800 mb-3">פרטי ההזמנה</h4><div class="grid grid-cols-2 md:grid-cols-3 gap-2">${cells}</div>${duties}${notes}</div>`;
+            const rugNote = d.rugSize ? `<div class="mt-3 bg-amber-50 border border-amber-100 rounded-lg p-3 text-sm text-amber-900"><strong class="block mb-0.5 text-xs text-amber-700">הערות סדנה</strong>גודל שטיח: ${escapeHtml(d.rugSize.replace('x', '×'))} ס״מ</div>` : '';
+            return `<div class="px-8 pt-5 pb-4 w-full"><h4 class="text-sm font-bold text-gray-800 mb-3">פרטי ההזמנה</h4><div class="grid grid-cols-2 md:grid-cols-3 gap-2">${cells}</div>${rugNote}${duties}${notes}</div>`;
         }
 
         function buildPaymentSummaryHtml(order) {
@@ -4705,6 +4707,9 @@ function __wdInjectGlobalAssets() {
                                     <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">סקיצה ${slotSketchNum}</span>
                                     <span class="text-xs font-bold text-gray-500 bg-gray-100 px-2 py-0.5 rounded">שטיח ${slotSketchNum}</span>
                                     <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-orange-50 text-orange-700 border border-orange-200">טרם נבחר</span>
+                                    ${(o.isQuoteOrder && !isCancelled && hasDashboardPermission('manageOrdersSystem'))
+                                        ? `<button type="button" onclick="openSketchSizeModal('${o.id}', '', event)" class="text-[10px] font-bold px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded-md border border-indigo-200 shadow-sm ml-auto hover:bg-indigo-100 flex items-center gap-1" dir="ltr" title="שינוי גודל השטיח (מנהל)">${o.quoteDetails?.rugSize || 'גודל'}<i class="ph ph-pencil-simple"></i></button>`
+                                        : (o.quoteDetails?.rugSize ? `<span class="text-[10px] font-bold px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded-md border border-indigo-100 shadow-sm ml-auto" dir="ltr">${o.quoteDetails.rugSize}</span>` : '')}
                                 </div>
                                 <div class="relative w-full aspect-square rounded-lg overflow-hidden border border-gray-200 bg-gray-50 flex flex-col items-center justify-center text-gray-400">
                                     <i class="ph ph-image-broken text-3xl mb-2 text-gray-300"></i>
@@ -5864,9 +5869,13 @@ function __wdInjectGlobalAssets() {
             }
             const order = mockOrders.find(o => o.id === orderId);
             const sketch = order && (order.sketches || []).find(s => s.id === sketchId);
-            if (!sketch) return;
-            __wdSizeEdit = { orderId, sketchId, current: sketch.size || '60x60', expectedUpdatedDate: sketch.updatedDate || null };
-            document.getElementById('sketchSizeCurrent').innerText = `גודל נוכחי: ${__wdSizeEdit.current}`;
+            const isQuote = !!order?.isQuoteOrder;
+            if (!sketch && !isQuote) return;
+            const current = isQuote ? (order.quoteDetails?.rugSize || '') : (sketch.size || '60x60');
+            __wdSizeEdit = { orderId, sketchId, current, expectedUpdatedDate: sketch?.updatedDate || null };
+            document.getElementById('sketchSize35Row').classList.toggle('hidden', !isQuote);
+            document.getElementById('sketchSizePaidHint').classList.toggle('hidden', isQuote);
+            document.getElementById('sketchSizeCurrent').innerText = `גודל נוכחי: ${current || 'לא נבחר'}${isQuote ? ' · השינוי חל על כל השטיחים בסדנה' : ''}`;
             document.querySelectorAll('input[name="sketchSizeChoice"]').forEach(r => { r.checked = false; });
             document.getElementById('sketchSizeNote').value = '';
             refreshSketchSizeChoice();
@@ -5884,9 +5893,15 @@ function __wdInjectGlobalAssets() {
             if (!picked || !__wdSizeEdit || picked.value === __wdSizeEdit.current) return;
             const note = document.getElementById('sketchSizeNote').value.trim();
             const { orderId, sketchId, current, expectedUpdatedDate } = __wdSizeEdit;
-            const sketch = (mockOrders.find(o => o.id === orderId)?.sketches || []).find(s => s.id === sketchId);
-            if (sketch) sketch.size = picked.value;
-            addLog(orderId, `גודל הסקיצה שונה מ-${current} ל-${picked.value}${note ? ` — הערה: ${note}` : ''}`);
+            const target = mockOrders.find(o => o.id === orderId);
+            if (target?.isQuoteOrder) {
+                (target.sketches || []).forEach(s => { s.size = picked.value; });
+                if (target.quoteDetails) target.quoteDetails.rugSize = picked.value;
+            } else {
+                const sketch = (target?.sketches || []).find(s => s.id === sketchId);
+                if (sketch) sketch.size = picked.value;
+            }
+            addLog(orderId, `גודל הסקיצה שונה מ-${current || 'לא נבחר'} ל-${picked.value}${note ? ` — הערה: ${note}` : ''}`);
             dispatchDashboardAction('updateSketchSize', { orderId, sketchId, size: picked.value, note, expectedUpdatedDate });
             closeModal('sketchSizeModal');
             const order = mockOrders.find(o => o.id === orderId);

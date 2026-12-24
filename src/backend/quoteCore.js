@@ -40,7 +40,7 @@ export function matchExtrasFromText(text, catalog) {
 }
 
 export const LOCKED_STATUSES = ['signed', 'expired', 'cancelled'];
-export const SIGNED_EDITABLE_FIELDS = ['notes', 'notesVisibleToStaff', 'assignedStaffIds', 'staffDuties'];
+export const SIGNED_EDITABLE_FIELDS = ['notes', 'notesVisibleToStaff', 'rugSize', 'assignedStaffIds', 'staffDuties'];
 
 /** { addonId: [employeeId] } with unique string ids. */
 export function cleanStaffDuties(duties) {

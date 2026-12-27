@@ -18,7 +18,7 @@ import { SKETCH_STATUS, SKETCH_STATUSES, normalizeSketchStatus, isLockedStatus, 
 import { PERMISSION_KEYS, PERMISSION_DEFAULTS, refId } from 'backend/staffRoles.js';
 import { getItemWithRetry } from 'backend/wixDataRetry.js';
 import { mergePatchWorkshopOrder } from 'backend/workshopOrderPatch.js';
-import { TUFTING_SERVICE_IDS, getSketchUploadWindowState, isTuftingServiceId } from 'backend/sketchEditingPolicy.js';
+import { getSketchUploadWindowState, isTuftingServiceId } from 'backend/sketchEditingPolicy.js';
 import { toDateKey } from 'backend/availabilityRules.js';
 import { canonicalSessionKey } from 'backend/schedulingEngine.js';
 import { cancelRescheduleRequest as cancelRescheduleRequestCore } from 'backend/rescheduleService.web.js';
@@ -1474,9 +1474,6 @@ function pickCalendarSessionForOrderGroup(groupOrders, idLookup, sessions) {
 export const getInitialDashboardData = webMethod(Permissions.SiteMember, async (filters) => {
     const dashboardRole = await assertDashboardAccess();
     const canManageOrdersSystem = hasPermission(dashboardRole, 'manageOrdersSystem');
-    const hasSketchSewingSkill = hasPermission(dashboardRole, 'sketchSewingSkill');
-    const myStaffId = refId(dashboardRole.connectedStaff);
-    const myEmployeeId = dashboardRole._id;
     const loggedInMember = await getLoggedInMember();
     const showOrderDebug = isOrderDebugUser(loggedInMember);
 
@@ -1640,19 +1637,10 @@ export const getInitialDashboardData = webMethod(Permissions.SiteMember, async (
     const dashboardOrders = [];
     let missingSketchesCount = 0;
     const alertWorkshopIds = [];
-    // Instructor per session — used to scope workshops/orders to the logged-in
-    // employee's own sessions when they lack the manageOrdersSystem permission.
-    const sessionStaffMap = {};
-    // Employee-scheduling assignees (ShiftAssignments) per session — lets an
-    // assigned employee see the other employees assigned to the same workshop.
-    const sessionAssignedEmployeeMap = {};
-
     for (const session of workshopSessions) {
         const sessionId = session.id;
-        sessionStaffMap[sessionId] = session.staffId || null;
         const { typeId, typeInfo } = resolveWorkshopType(typesMap, serviceIdToTypeId, session.serviceId);
         const assignedEmployeeIds = shiftAssigneesForSession(shiftAssignmentsByKey, session.start, typeId);
-        sessionAssignedEmployeeMap[sessionId] = assignedEmployeeIds;
         const shiftInstructorNames = assignedEmployeeIds
             .map((id) => shiftEmployeeNameById[id])
             .filter(Boolean);
@@ -1833,7 +1821,6 @@ export const getInitialDashboardData = webMethod(Permissions.SiteMember, async (
             const mapped = mapCalendarQuote(quote, staffNames, quoteAttachments[quote._id], catalog);
             workshopRows.push(mapped.workshop);
             dashboardOrders.push(mapped.order);
-            sessionAssignedEmployeeMap[mapped.workshop.id] = mapped.staffIds;
         }
     }
     ensureQuoteWorkshopTypes(typesMap);
@@ -1842,24 +1829,8 @@ export const getInitialDashboardData = webMethod(Permissions.SiteMember, async (
         filters?.includeAllOrders ? w.allGroupsCount > 0 : w.groupsCount > 0
     );
 
-    // CMS workshop type ids that map to tufting Bookings services — used so
-    // sketch-sewing staff can see all tufting workshops, not only their own slots.
-    const tuftingTypeIds = new Set(
-        Object.values(TUFTING_SERVICE_IDS)
-            .map((sid) => serviceIdToTypeId[sid])
-            .filter(Boolean),
-    );
-
-    // Employees without manageOrdersSystem see workshops where they're the
-    // instructor, plus all tufting workshops when they hold sketchSewingSkill.
-    let scopedWorkshopRows = canManageOrdersSystem
-        ? visibleWorkshopRows
-        : visibleWorkshopRows.filter((w) => {
-            const isOwnSession = myStaffId && sessionStaffMap[w.id] === myStaffId;
-            const isOwnShiftAssignment = myEmployeeId && (sessionAssignedEmployeeMap[w.id] || []).includes(myEmployeeId);
-            const isTufting = tuftingTypeIds.has(w.type);
-            return isOwnSession || isOwnShiftAssignment || (hasSketchSewingSkill && isTufting);
-        });
+    // All dashboard users see every workshop.
+    let scopedWorkshopRows = visibleWorkshopRows;
 
     if (hidePassedWorkshops) {
         const nowMs = now.getTime();
@@ -1884,13 +1855,10 @@ export const getInitialDashboardData = webMethod(Permissions.SiteMember, async (
     });
     // console.log('[dashboardService] Per-workshop alert flags:', scopedWorkshopRows.map(w => ({ id: w.id, date: w.date, time: w.time, hasAlert: w.hasAlert, isUrgent: w.isUrgent, sketches: `${w.sketchesReady}/${w.totalSketchesNeeded}` })));
 
-    // Same scoping for orders — plus, for non-managers, strip payment/coupon
-    // details and the Wix eCom order id (used by the UI to build the
-    // "open in Wix" link) so that data never leaves the backend for them.
+    // Non-managers get all orders, minus payment/coupon details and the Wix eCom
+    // order id — that data never leaves the backend for them.
     const scopedWorkshopIds = new Set(scopedWorkshopRows.map(w => w.id));
-    let scopedOrders = canManageOrdersSystem
-        ? dashboardOrders
-        : dashboardOrders.filter(o => scopedWorkshopIds.has(o.workshopId));
+    let scopedOrders = dashboardOrders;
     if (hidePassedWorkshops) {
         scopedOrders = scopedOrders.filter(o => scopedWorkshopIds.has(o.workshopId));
     }
@@ -2919,34 +2887,14 @@ export const backfillOrderSketchesReferences = webMethod(Permissions.SiteMember,
 // enrichOrdersIntoDashboardPayload() below re-implements that mapping for an
 // arbitrary (date-range-independent) set of raw WorkshopOrders rows, reusing
 // every per-order helper already used by the main loader.
-//
-// Limitation: non-managers are scoped here by sketchSewingSkill (tufting
-// only) and ShiftAssignments (staff-scheduling), same as the main loader —
-// but WITHOUT the Wix Bookings calendar staffId check (isOwnSession), since
-// that requires loading calendar sessions we deliberately skip here for
-// speed. In practice this only narrows access slightly for instructors who
-// are the booked Bookings staff member but have no ShiftAssignments row.
 // ------------------------------------------------------------------------
 
 const SEARCH_RAW_LIMIT = 60;
 const SEARCH_RESULT_LIMIT = 40;
 const PICKUP_QUEUE_LOOKBACK_DAYS = 60;
 
-/** Non-managers only see tufting (with sketchSewingSkill) or their own shift-assigned workshops. */
-function scopeRawOrdersForRole(rawOrders, ctx) {
-    const { canManageOrdersSystem, hasSketchSewingSkill, myEmployeeId, serviceIdToTypeId, tuftingTypeIds, assignmentsByKey } = ctx;
-    if (canManageOrdersSystem) return rawOrders;
-    return rawOrders.filter((order) => {
-        const typeId = serviceIdToTypeId[order.serviceId] || 'unknown';
-        if (hasSketchSewingSkill && tuftingTypeIds.has(typeId)) return true;
-        const assignedIds = shiftAssigneesForSession(assignmentsByKey, order.workshopStart, typeId);
-        return !!myEmployeeId && assignedIds.includes(myEmployeeId);
-    });
-}
-
 /**
- * Maps a flat list of raw WorkshopOrders rows (already permission-scoped)
- * into { workshops, orders } — same shape getInitialDashboardData returns,
+ * Maps a flat list of raw WorkshopOrders rows into { workshops, orders } — same shape getInitialDashboardData returns,
  * but grouped purely from each order's own workshopStart/workshopEnd/serviceId
  * (no Wix Bookings calendar lookup), so results can come from any date range.
  */
@@ -3155,8 +3103,6 @@ function storedPhoneContainsNeedle(storedPhone, needle) {
 export const searchDashboardOrders = webMethod(Permissions.SiteMember, async (rawQuery) => {
     const dashboardRole = await assertDashboardAccess();
     const canManageOrdersSystem = hasPermission(dashboardRole, 'manageOrdersSystem');
-    const hasSketchSewingSkill = hasPermission(dashboardRole, 'sketchSewingSkill');
-    const myEmployeeId = dashboardRole._id;
 
     const query = String(rawQuery || '').trim();
     if (query.length < 2 || isOnlyBlockedPhonePrefix(query)) return { workshops: [], orders: [] };
@@ -3240,30 +3186,13 @@ export const searchDashboardOrders = webMethod(Permissions.SiteMember, async (ra
     });
 
     const { typesMap, serviceIdToTypeId } = await loadWorkshopTypes();
-    const tuftingTypeIds = new Set(
-        Object.values(TUFTING_SERVICE_IDS).map((sid) => serviceIdToTypeId[sid]).filter(Boolean)
-    );
-
-    let assignmentsByKey = {};
-    if (!canManageOrdersSystem && matched.length) {
-        const starts = matched.map((o) => (o.workshopStart ? new Date(o.workshopStart).getTime() : null)).filter(Boolean);
-        if (starts.length) {
-            const minDate = new Date(Math.min(...starts));
-            const maxDate = new Date(Math.max(...starts));
-            assignmentsByKey = (await loadShiftInstructorsMap(minDate, maxDate)).assignmentsByKey;
-        }
-    }
-
-    const scoped = scopeRawOrdersForRole(matched, {
-        canManageOrdersSystem, hasSketchSewingSkill, myEmployeeId, serviceIdToTypeId, tuftingTypeIds, assignmentsByKey,
-    }).slice(0, SEARCH_RESULT_LIMIT);
+    const scoped = matched.slice(0, SEARCH_RESULT_LIMIT);
 
     const payload = await enrichOrdersIntoDashboardPayload(scoped, { typesMap, serviceIdToTypeId, canManageOrdersSystem });
     const quoteHits = await searchCalendarQuotes(query);
-    const visibleHits = canManageOrdersSystem ? quoteHits : quoteHits.filter((q) => (q.assignedStaffIds || []).includes(myEmployeeId));
-    if (visibleHits.length) {
-        const [staffNames, quoteAttachments, catalog] = await Promise.all([quoteStaffNameMap(visibleHits), loadQuoteAttachments(visibleHits), loadAddonsCatalog().catch(() => [])]);
-        for (const quote of visibleHits) {
+    if (quoteHits.length) {
+        const [staffNames, quoteAttachments, catalog] = await Promise.all([quoteStaffNameMap(quoteHits), loadQuoteAttachments(quoteHits), loadAddonsCatalog().catch(() => [])]);
+        for (const quote of quoteHits) {
             const mapped = mapCalendarQuote(quote, staffNames, quoteAttachments[quote._id], catalog);
             payload.workshops.push(mapped.workshop);
             const quoteOrder = canManageOrdersSystem ? mapped.order : hideQuoteCosts(mapped.order);
@@ -3298,8 +3227,6 @@ async function searchCalendarQuotes(query) {
 export const getPickupQueue = webMethod(Permissions.SiteMember, async () => {
     const dashboardRole = await assertDashboardAccess();
     const canManageOrdersSystem = hasPermission(dashboardRole, 'manageOrdersSystem');
-    const hasSketchSewingSkill = hasPermission(dashboardRole, 'sketchSewingSkill');
-    const myEmployeeId = dashboardRole._id;
 
     const now = new Date();
     const startDate = new Date(now.getTime() - PICKUP_QUEUE_LOOKBACK_DAYS * 24 * 60 * 60 * 1000);
@@ -3325,20 +3252,7 @@ export const getPickupQueue = webMethod(Permissions.SiteMember, async () => {
     });
 
     const { typesMap, serviceIdToTypeId } = await loadWorkshopTypes();
-    const tuftingTypeIds = new Set(
-        Object.values(TUFTING_SERVICE_IDS).map((sid) => serviceIdToTypeId[sid]).filter(Boolean)
-    );
-
-    let assignmentsByKey = {};
-    if (!canManageOrdersSystem && candidateOrders.length) {
-        assignmentsByKey = (await loadShiftInstructorsMap(startDate, now)).assignmentsByKey;
-    }
-
-    const scoped = scopeRawOrdersForRole(candidateOrders, {
-        canManageOrdersSystem, hasSketchSewingSkill, myEmployeeId, serviceIdToTypeId, tuftingTypeIds, assignmentsByKey,
-    });
-
-    return enrichOrdersIntoDashboardPayload(scoped, { typesMap, serviceIdToTypeId, canManageOrdersSystem });
+    return enrichOrdersIntoDashboardPayload(candidateOrders, { typesMap, serviceIdToTypeId, canManageOrdersSystem });
 });
 
 /**

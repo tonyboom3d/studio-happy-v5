@@ -45,6 +45,7 @@ async function upsertDashboardRole(staffMemberId) {
         active: true,
         isTrainee: false,
         viewDashboard: true,
+        viewAllStaffWorkshops: true,
         editSketchStatus: true,
         rejectSketchStatus: true,
         deleteSketchImage: true,

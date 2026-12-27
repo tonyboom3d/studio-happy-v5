@@ -24,6 +24,7 @@ export const ROLE_TYPE_LABELS = {
 export const PERMISSION_KEYS = [
     // Dashboard (existing)
     'viewDashboard',
+    'viewAllStaffWorkshops',
     'editSketchStatus',
     'rejectSketchStatus',
     'deleteSketchImage',
@@ -49,6 +50,7 @@ export const PERMISSION_KEYS = [
 
 export const PERMISSION_DEFAULTS = {
     viewDashboard: true,
+    viewAllStaffWorkshops: true,
     manageRoles: true,
     deleteSketchImage: true,
     editSketchStatus: true,
@@ -75,22 +77,22 @@ export const PERMISSION_DEFAULTS = {
 /** Per-roleType permission presets used when seeding/normalizing role rows. */
 export const ROLE_TYPE_PRESETS = {
     Trainee: {
-        viewDashboard: false, submitAvailability: true, viewTeamSchedule: false,
+        viewDashboard: false, viewAllStaffWorkshops: true, submitAvailability: true, viewTeamSchedule: false,
         manageScheduling: false, manageEmployees: false, manageEmployeeSystem: false,
         editTimeEntries: false, manageRates: false, manageRules: false, manageRoles: false,
     },
     Employee: {
-        viewDashboard: false, submitAvailability: true, viewTeamSchedule: false,
+        viewDashboard: false, viewAllStaffWorkshops: true, submitAvailability: true, viewTeamSchedule: false,
         manageScheduling: false, manageEmployees: false, manageEmployeeSystem: false,
         editTimeEntries: false, manageRates: false, manageRules: false, manageRoles: false,
     },
     ShiftManager: {
-        viewDashboard: true, submitAvailability: true, viewTeamSchedule: true,
+        viewDashboard: true, viewAllStaffWorkshops: true, submitAvailability: true, viewTeamSchedule: true,
         manageScheduling: true, manageEmployees: false, manageEmployeeSystem: true,
         editTimeEntries: false, manageRates: false, manageRules: false, manageRoles: false,
     },
     Owner: {
-        viewDashboard: true, submitAvailability: true, viewTeamSchedule: true,
+        viewDashboard: true, viewAllStaffWorkshops: true, submitAvailability: true, viewTeamSchedule: true,
         manageScheduling: true, manageEmployees: true, manageEmployeeSystem: true,
         editTimeEntries: true, manageRates: true, manageRules: true, manageRoles: true,
     },
@@ -99,6 +101,7 @@ export const ROLE_TYPE_PRESETS = {
 /** Hebrew labels for each permission key, for admin UI checkboxes. */
 export const PERMISSION_LABELS = {
     viewDashboard: 'צפייה בדשבורד הזמנות',
+    viewAllStaffWorkshops: 'צפייה בכל סדנאות העובדים',
     editSketchStatus: 'עדכון סטטוס סקיצה',
     rejectSketchStatus: 'דחיית סקיצה',
     deleteSketchImage: 'מחיקת תמונת סקיצה',
@@ -121,7 +124,7 @@ export const PERMISSION_LABELS = {
 
 /** Grouping of permission keys for the admin permissions editor UI. */
 export const PERMISSION_GROUPS = [
-    { id: 'dashboard', label: 'דשבורד הזמנות', keys: ['viewDashboard', 'editSketchStatus', 'rejectSketchStatus', 'deleteSketchImage', 'editOrderNotes', 'sendWhatsApp', 'manageOrdersSystem', 'manageAddOnsSystem'] },
+    { id: 'dashboard', label: 'דשבורד הזמנות', keys: ['viewDashboard', 'viewAllStaffWorkshops', 'editSketchStatus', 'rejectSketchStatus', 'deleteSketchImage', 'editOrderNotes', 'sendWhatsApp', 'manageOrdersSystem', 'manageAddOnsSystem'] },
     { id: 'portal', label: 'פורטל עובדים ושיבוץ', keys: ['submitAvailability', 'manageEmployeeSystem', 'viewTeamSchedule', 'manageScheduling', 'manageEmployees'] },
     { id: 'hours', label: 'ניהול שעות ותחנות', keys: ['editTimeEntries'] },
     { id: 'sensitive', label: 'הרשאות והגדרות רגישות', keys: ['manageRates', 'manageRules', 'manageTemplates', 'manageRoles'] },

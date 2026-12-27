@@ -187,6 +187,7 @@ async function upsertDemoRole(config, workshops, staffList) {
         rateInstruction: 65,
         rateWool: 50,
         viewDashboard: true,
+        viewAllStaffWorkshops: true,
         editSketchStatus: true,
         rejectSketchStatus: true,
         deleteSketchImage: true,

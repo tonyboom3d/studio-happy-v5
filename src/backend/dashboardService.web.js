@@ -37,6 +37,7 @@ import { reprintCheckinReceipts as reprintCheckinReceiptsCore } from 'backend/ch
 import { uploadBase64ImageToWixMedia } from 'backend/studioUpsell/mediaUpload.js';
 import { mapCeramicPhotosForDashboard } from 'backend/ceramicPhotos/ceramicPhotoSession.js';
 import { paidAmountOf } from 'backend/orderUtils.js';
+import { loadEventTagsByOrderId } from 'backend/calendarOrderEvents.js';
 import {
     quoteAttachKind,
     loadQuoteWorkshopOrders,
@@ -350,6 +351,16 @@ async function quoteStaffNameMap(quotes) {
     const map = {};
     for (const r of res.items || []) map[r._id] = r.displayName || '';
     return map;
+}
+
+/** Drops quotes already shown by their calendar order. Sketch quotes stay: their sketches live on the quote row. */
+function withoutTaggedQuotes(quotes, eventTags) {
+    const shown = new Set(Object.values(eventTags).map((t) => t.quoteId));
+    return quotes.filter((q) => !shown.has(q._id) || !!quoteAttachKind(q));
+}
+
+function eventTagForOrders(orders, eventTags) {
+    return orders.map((o) => eventTags[o._id]).find(Boolean) || null;
 }
 
 async function calendarQuotesInRange(startDate, endDate) {
@@ -1528,12 +1539,13 @@ export const getInitialDashboardData = webMethod(Permissions.SiteMember, async (
     if (!refreshOnly) console.warn('📦 [dashboardService] Raw WorkshopOrders from CMS:', orders);
 
     const orderIds = orders.map(o => o._id);
-    const [sketchesByOrderId, participantsByOrderId, templatesResult, currentUser, promoCouponsByOrderId] = await Promise.all([
+    const [sketchesByOrderId, participantsByOrderId, templatesResult, currentUser, promoCouponsByOrderId, eventTags] = await Promise.all([
         loadSketchesForOrders(orderIds),
         loadParticipantsForOrders(orderIds),
         refreshOnly ? Promise.resolve(null) : wixData.query('WhatsApp_Templates').find(SA),
         refreshOnly ? Promise.resolve(null) : resolveCurrentDashboardUser(),
         getPromoCouponsByOrderIds(orderIds),
+        loadEventTagsByOrderId(orders),
     ]);
     const totalSketches = Object.values(sketchesByOrderId).reduce((sum, arr) => sum + arr.length, 0);
     // console.log(`[dashboardService] Loaded ${totalSketches} SketchSelections record(s) across ${Object.keys(sketchesByOrderId).length} order(s).`);
@@ -1681,6 +1693,7 @@ export const getInitialDashboardData = webMethod(Permissions.SiteMember, async (
                 workshopType: order.workshopType || (isCandles ? 'candles' : isCeramics ? 'ceramics' : 'tufting'),
                 selectionMode: order.selectionMode || null,
                 ...mapOrderSource(order),
+                eventTag: eventTags[order._id] || null,
                 organizerName: organizer.organizerName,
                 organizerEmail: organizer.organizerEmail,
                 organizerPhone: organizer.organizerPhone,
@@ -1749,6 +1762,7 @@ export const getInitialDashboardData = webMethod(Permissions.SiteMember, async (
         workshopRows.push({
             id: sessionId,
             type: typeId,
+            eventTag: eventTagForOrders(sessionOrders, eventTags),
             title: typeInfo.title,
             date: formatDateIL(session.start),
             time: formatTimeIL(session.start),
@@ -1808,7 +1822,18 @@ export const getInitialDashboardData = webMethod(Permissions.SiteMember, async (
     for (const w of workshopRows) {
         w.allGroupsCount = w.groupsCount + (legacyGroupsBySessionId[w.id] || 0);
     }
-    const calendarQuotes = await calendarQuotesInRange(startDate, endDate);
+    const quotesInRange = await calendarQuotesInRange(startDate, endDate);
+    const calendarQuotes = withoutTaggedQuotes(quotesInRange, eventTags);
+    const mergedQuoteIds = new Set(quotesInRange.filter((q) => !calendarQuotes.includes(q)).map((q) => q._id));
+    if (mergedQuoteIds.size) {
+        const staffNames = await quoteStaffNameMap(quotesInRange);
+        for (const w of workshopRows) {
+            if (!mergedQuoteIds.has(w.eventTag?.quoteId)) continue;
+            const staffIds = w.eventTag.staffIds;
+            w.instructors = [...new Set([...w.instructors, ...staffIds.map((i) => staffNames[i]).filter(Boolean)])];
+            sessionAssignedEmployeeMap[w.id] = [...new Set([...(sessionAssignedEmployeeMap[w.id] || []), ...staffIds])];
+        }
+    }
     if (calendarQuotes.length) {
         const [staffNames, quoteAttachments, catalog] = await Promise.all([quoteStaffNameMap(calendarQuotes), loadQuoteAttachments(calendarQuotes), loadAddonsCatalog().catch(() => [])]);
         for (const quote of calendarQuotes) {
@@ -2932,11 +2957,12 @@ async function enrichOrdersIntoDashboardPayload(rawOrders, { typesMap, serviceId
     if (!rawOrders.length) return { workshops: [], orders: [] };
 
     const orderIds = rawOrders.map((o) => o._id);
-    const [sketchesByOrderId, participantsByOrderId, promoCouponsByOrderId, ecomBuyerByOrderId] = await Promise.all([
+    const [sketchesByOrderId, participantsByOrderId, promoCouponsByOrderId, ecomBuyerByOrderId, eventTags] = await Promise.all([
         loadSketchesForOrders(orderIds),
         loadParticipantsForOrders(orderIds),
         getPromoCouponsByOrderIds(orderIds),
         loadEcomBuyerByOrderId(rawOrders),
+        loadEventTagsByOrderId(rawOrders),
     ]);
 
     const allSketchSelections = Object.values(sketchesByOrderId).flat();
@@ -3001,6 +3027,7 @@ async function enrichOrdersIntoDashboardPayload(rawOrders, { typesMap, serviceId
                 workshopType: order.workshopType || (isCandles ? 'candles' : isCeramics ? 'ceramics' : 'tufting'),
                 selectionMode: order.selectionMode || null,
                 ...mapOrderSource(order),
+                eventTag: eventTags[order._id] || null,
                 organizerName: organizer.organizerName,
                 organizerEmail: organizer.organizerEmail,
                 organizerPhone: organizer.organizerPhone,
@@ -3057,6 +3084,7 @@ async function enrichOrdersIntoDashboardPayload(rawOrders, { typesMap, serviceId
         workshopRows.push({
             id: workshopId,
             type: typeId,
+            eventTag: eventTagForOrders(groupOrders, eventTags),
             title: typeInfo.title,
             date: start ? formatDateIL(start) : '',
             time: start ? formatTimeIL(start) : '',
@@ -3238,7 +3266,8 @@ export const searchDashboardOrders = webMethod(Permissions.SiteMember, async (ra
     }).slice(0, SEARCH_RESULT_LIMIT);
 
     const payload = await enrichOrdersIntoDashboardPayload(scoped, { typesMap, serviceIdToTypeId, canManageOrdersSystem });
-    const quoteHits = await searchCalendarQuotes(query);
+    const shownTags = Object.fromEntries(payload.orders.filter((o) => o.eventTag).map((o) => [o.id, o.eventTag]));
+    const quoteHits = withoutTaggedQuotes(await searchCalendarQuotes(query), shownTags);
     const visibleHits = canViewAllStaffWorkshops ? quoteHits : quoteHits.filter((q) => (q.assignedStaffIds || []).includes(myEmployeeId));
     if (visibleHits.length) {
         const [staffNames, quoteAttachments, catalog] = await Promise.all([quoteStaffNameMap(visibleHits), loadQuoteAttachments(visibleHits), loadAddonsCatalog().catch(() => [])]);

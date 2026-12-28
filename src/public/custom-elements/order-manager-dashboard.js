@@ -1620,6 +1620,12 @@ function __wdInjectGlobalAssets() {
             return !!value;
         }
 
+        function eventTagBadgeHtml(tag) {
+            if (!tag) return '';
+            const text = tag.quoteNumber ? `${tag.label} · הצעה #${tag.quoteNumber}` : tag.label;
+            return `<span class="bg-pink-100 text-pink-700 px-1.5 py-0.5 rounded text-[10px] font-bold border border-pink-200">${escapeHtml(text)}</span>`;
+        }
+
         function orderSourceBadgeHtml(order) {
             if (!hasDashboardPermission('manageOrdersSystem')) return '';
             const label = order?.orderSourceLabel;
@@ -3977,7 +3983,7 @@ function __wdInjectGlobalAssets() {
                 filtered = filtered.filter(w => w.hasAlert || w.hasNotReadyAlert);
             }
             if (type) {
-                filtered = filtered.filter(w => (workshopTypes[w.type]?.filterAs || w.type) === type);
+                filtered = filtered.filter(w => (workshopTypes[w.type]?.filterAs || w.type) === type || w.eventTag?.type === type);
             }
             if (instructor) {
                 filtered = filtered.filter(w => w.instructors.includes(instructor));
@@ -4175,6 +4181,7 @@ function __wdInjectGlobalAssets() {
                     <td class="px-6 py-4 whitespace-nowrap" data-label="סוג סדנה">
                         <div class="flex flex-col items-start gap-1">
                             <span class="px-2.5 py-1 rounded-md text-sm font-bold" style="${colorHexToBadgeStyle(typeInfo.colorHex)}">${escapeHtml(w.isQuote ? quoteTypeLabel(w) : typeInfo.title)}</span>
+                            ${eventTagBadgeHtml(w.eventTag)}
                             ${w.outsideStudio ? '<span class="bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded text-[10px] font-bold border border-amber-200">מחוץ לסטודיו</span>' : ''}
                             ${alertHtml}
                         </div>
@@ -4249,7 +4256,7 @@ function __wdInjectGlobalAssets() {
             // Update Header
             document.getElementById('spTitle').innerText = w.title;
             const tagEl = document.getElementById('spTag');
-            tagEl.innerText = `${w.isQuote ? quoteTypeLabel(w) : typeInfo.title}${w.outsideStudio ? ' · מחוץ לסטודיו' : ''}`;
+            tagEl.innerText = `${w.isQuote ? quoteTypeLabel(w) : typeInfo.title}${w.eventTag ? ` · ${w.eventTag.label}` : ''}${w.outsideStudio ? ' · מחוץ לסטודיו' : ''}`;
             tagEl.className = 'px-2.5 py-1 rounded-md text-xs font-semibold';
             tagEl.setAttribute('style', colorHexToBadgeStyle(typeInfo.colorHex));
             document.getElementById('spDate').innerText = w.date;
@@ -4535,6 +4542,7 @@ function __wdInjectGlobalAssets() {
                                     ${orderSourceBadgeHtml(o)}
                                     ${buildCustomerOrderLinkHtml(o)}
                                     ${legacyBadge}
+                                    ${eventTagBadgeHtml(o.eventTag)}
                                     ${o.quoteDetails ? `<span class="bg-pink-100 text-pink-700 px-1.5 py-0.5 rounded text-[10px] font-bold border border-pink-200">${escapeHtml(o.quoteDetails.tag)}</span>` : ''}
                                     ${o.quoteDetails?.outsideStudio ? '<span class="bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded text-[10px] font-bold border border-amber-200">מחוץ לסטודיו</span>' : ''}
                                     ${checkinBadge}

@@ -94,12 +94,49 @@ function choiceLabel(serviceChoice) {
         .join(' ');
 }
 
-function countParticipants(booking) {
+// Candles, site checkout: 'יחיד' = adult, 'ילד' / 'תוספת ילד' = one child each.
+// Candles, added by staff on the calendar: 'ילד' = a full parent+child ticket.
+function countCandleParticipants(choices, isCalendarOrder) {
+    if (isCalendarOrder) {
+        let soloAdults = 0;
+        let pairs = 0;
+        let extraChildren = 0;
+        for (const sc of choices) {
+            const n = Math.max(0, Number(sc?.numberOfParticipants) || 0);
+            const label = choiceLabel(sc);
+            if (label.includes('תוספת ילד')) extraChildren += n;
+            else if (label.includes('ילד')) pairs += n;
+            else soloAdults += n;
+        }
+        return { adults: soloAdults + pairs, children: pairs + extraChildren, pairs, soloAdults };
+    }
+    let adults = 0;
+    let children = 0;
+    let firstChildren = 0;
+    for (const sc of choices) {
+        const n = Math.max(0, Number(sc?.numberOfParticipants) || 0);
+        const label = choiceLabel(sc);
+        if (label.includes('ילד')) {
+            children += n;
+            if (!label.includes('תוספת ילד')) firstChildren += n;
+        } else {
+            adults += n;
+        }
+    }
+    const pairs = Math.min(adults, firstChildren);
+    return { adults, children, pairs, soloAdults: adults - pairs };
+}
+
+function countParticipants(booking, workshopType, isCalendarOrder) {
     const choices = booking?.participantsChoices?.serviceChoices || [];
     let adults = 0;
     let children = 0;
     let pairs = 0;
     let soloAdults = 0;
+    if (workshopType === 'candles' && choices.length) {
+        const counts = countCandleParticipants(choices, isCalendarOrder);
+        if (counts.adults + counts.children > 0) return counts;
+    }
     if (choices.length) {
         for (const sc of choices) {
             const n = Math.max(0, Number(sc?.numberOfParticipants) || 0);
@@ -366,7 +403,7 @@ export async function importCalendarBooking(bookingInput, extendedInput) {
     if (!workshopStart) return { imported: false, reason: 'no_start' };
 
     const slot = bookingSlot(booking);
-    const counts = countParticipants(booking);
+    const counts = countParticipants(booking, workshopType, true);
     const { staffId, staffName: resourceName } = extractStaff(booking);
     const staffName = await staffDisplayName(staffId, resourceName);
     const pay = ecomTotals(extended);
@@ -535,9 +572,9 @@ async function restoreCancelledOrder(order) {
     return logged;
 }
 
-function nextParticipantCounts(order, booking) {
+function nextParticipantCounts(order, booking, workshopType) {
     const choices = booking?.participantsChoices?.serviceChoices || [];
-    if (choices.length) return countParticipants(booking);
+    if (choices.length) return countParticipants(booking, workshopType, !!order.manualOrder);
     const total = Number(booking?.totalParticipants);
     if (!Number.isFinite(total) || total < 1) {
         return { adults: order.adults || 0, children: order.children || 0, pairs: 0, soloAdults: order.adults || 0 };
@@ -584,7 +621,7 @@ export async function syncCalendarBookingToOrder(bookingInput, extendedInput) {
     const workshopEnd = extractEnd(booking) || (order.workshopEnd ? new Date(order.workshopEnd) : null);
     const slot = bookingSlot(booking);
     const sessionId = slot.sessionId || slot.eventId || order.sessionId || null;
-    const counts = nextParticipantCounts(order, booking);
+    const counts = nextParticipantCounts(order, booking, workshopType);
     const phone = contactPhone(booking) || order.organizerPhone || '';
     const name = contactName(booking);
     const email = booking?.contactDetails?.email || order.organizerEmail || '';
@@ -609,7 +646,7 @@ export async function syncCalendarBookingToOrder(bookingInput, extendedInput) {
     if ((counts.adults || 0) !== (order.adults || 0) || (counts.children || 0) !== (order.children || 0)) {
         patch.adults = counts.adults;
         patch.children = counts.children;
-        patch.rugCount = rugCountFor(workshopType, counts);
+        patch.rugCount = rugCountFor(workshopType, counts) + (Number(order.extraCandleCount) || 0);
         changes.push(`משתתפים: ${counts.adults} מבוגרים${counts.children ? ` + ${counts.children} ילדים` : ''}`);
     }
     if (workshopStart && (!order.workshopStart || new Date(order.workshopStart).getTime() !== workshopStart.getTime())) {

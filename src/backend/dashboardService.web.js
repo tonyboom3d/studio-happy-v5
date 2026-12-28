@@ -36,7 +36,7 @@ import {
 import { reprintCheckinReceipts as reprintCheckinReceiptsCore } from 'backend/checkin/checkinReceipts.js';
 import { uploadBase64ImageToWixMedia } from 'backend/studioUpsell/mediaUpload.js';
 import { mapCeramicPhotosForDashboard } from 'backend/ceramicPhotos/ceramicPhotoSession.js';
-import { syncCalendarBookingsInRange } from 'backend/calendarBookingImport.js';
+import { paidAmountOf } from 'backend/orderUtils.js';
 import {
     quoteAttachKind,
     loadQuoteWorkshopOrders,
@@ -1127,7 +1127,7 @@ export async function getOrdersGroupDetails(orders) {
             sketches,
             cups,
             rugCount: order.rugCount || 0,
-            paidTotal: order.paidTotal || order.basePrice || 0,
+            paidTotal: paidAmountOf(order),
             paidDiscount: order.paidDiscount || 0,
             couponCode: order.couponCode || '',
             couponName: order.couponName || '',
@@ -1512,31 +1512,13 @@ export const getInitialDashboardData = webMethod(Permissions.SiteMember, async (
     // console.log(`[dashboardService] Loaded ${Object.keys(typesMap).length} workshop type(s), serviceIds:`, allServiceIds);
     // console.log(`[dashboardService] Loaded ${Object.keys(staffNamesById).length} staff member(s):`, staffNamesById);
 
-    const [{ sessions, idLookup }, ordersLoadInitial, addOnOrdersLoad, shiftInstructorsInitial] = await Promise.all([
+    const [{ sessions, idLookup }, ordersLoad, addOnOrdersLoad, shiftInstructors] = await Promise.all([
         loadSessions(allServiceIds, startDate, endDate),
         loadPaidWorkshopOrdersInRange(startDate, endDate),
         loadAddOnOrdersInRange(startDate, endDate),
         loadShiftInstructorsMap(startDate, endDate),
     ]);
-    let ordersLoad = ordersLoadInitial;
-    let shiftInstructors = shiftInstructorsInitial;
     let orders = ordersLoad.items || [];
-    const importedCalendarCount = await syncCalendarBookingsInRange({
-        startDate,
-        endDate,
-        serviceIds: allServiceIds,
-        coveredBookingIds: orders.flatMap((o) => (Array.isArray(o.bookingIds) ? o.bookingIds : (o.bookingIds ? [o.bookingIds] : []))),
-    }).catch((err) => {
-        console.error('[dashboardService] calendar booking sync failed:', err?.message || err);
-        return 0;
-    });
-    if (importedCalendarCount > 0) {
-        [ordersLoad, shiftInstructors] = await Promise.all([
-            loadPaidWorkshopOrdersInRange(startDate, endDate),
-            loadShiftInstructorsMap(startDate, endDate),
-        ]);
-        orders = ordersLoad.items || [];
-    }
     const { assignmentsByKey: shiftAssignmentsByKey, employeeNameById: shiftEmployeeNameById } = shiftInstructors;
     const addOnsByWorkshopOrderId = addOnOrdersLoad.byWorkshopOrderId;
     const addOnsBySessionId = addOnOrdersLoad.bySessionId;
@@ -1733,7 +1715,7 @@ export const getInitialDashboardData = webMethod(Permissions.SiteMember, async (
                 ecomOrderId: order.ecomOrderId || null,
                 ecomOrderNumber: order.ecomOrderNumber || null,
                 orderUrl: order.orderUrl || '',
-                paidTotal: order.paidTotal || order.basePrice || 0,
+                paidTotal: paidAmountOf(order),
                 paidDiscount: order.paidDiscount || 0,
                 couponCode: order.couponCode || null,
                 couponName: order.couponName || null,
@@ -3054,7 +3036,7 @@ async function enrichOrdersIntoDashboardPayload(rawOrders, { typesMap, serviceId
                 ecomOrderId: order.ecomOrderId || null,
                 ecomOrderNumber: order.ecomOrderNumber || null,
                 orderUrl: order.orderUrl || '',
-                paidTotal: order.paidTotal || order.basePrice || 0,
+                paidTotal: paidAmountOf(order),
                 paidDiscount: order.paidDiscount || 0,
                 couponCode: order.couponCode || null,
                 couponName: order.couponName || null,

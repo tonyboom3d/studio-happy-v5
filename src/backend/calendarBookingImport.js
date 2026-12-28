@@ -23,6 +23,8 @@ import { cancelPromoCouponsForOrder, reschedulePromoCouponsForOrder } from 'back
 const SA = { suppressAuth: true, suppressHooks: true };
 const elevatedQueryExtendedBookings = auth.elevate(extendedBookings.queryExtendedBookings);
 const IMPORT_TAG = 'נוסף ידנית מיומן Wix Bookings';
+const AUTO_TAG = 'הושלם ע"י התהליך האוטומטי';
+const AUTO_USER = 'מערכת (תהליך אוטומטי)';
 const MATCH_TOLERANCE_MS = 5 * 60 * 1000;
 const EVENT_RETRY_MS = 2500;
 
@@ -41,7 +43,7 @@ function bookingSlot(booking) {
     return booking?.bookedEntity?.slot || booking?.bookedEntity?.item?.slot || {};
 }
 
-function bookingIdOf(booking) {
+export function bookingIdOf(booking) {
     return booking?._id || booking?.id || null;
 }
 
@@ -183,14 +185,14 @@ function ecomTotals(extended) {
     };
 }
 
-function unwrapExtended(entry) {
+export function unwrapExtended(entry) {
     if (!entry) return { booking: null, extended: null };
     if (entry.booking) return { booking: entry.booking, extended: entry };
     if (entry._id || entry.id) return { booking: entry, extended: { booking: entry } };
     return { booking: null, extended: null };
 }
 
-async function queryExtended(filter, options) {
+export async function queryExtended(filter, options) {
     const all = [];
     let cursor = null;
     do {
@@ -365,8 +367,9 @@ function isImportableBooking(booking) {
 /**
  * Creates a paid WorkshopOrders row from a confirmed calendar booking.
  * No-ops when the booking already belongs to a CMS order.
+ * options.auto marks the order as completed by the hourly check.
  */
-export async function importCalendarBooking(bookingInput, extendedInput) {
+export async function importCalendarBooking(bookingInput, extendedInput, { auto = false } = {}) {
     let booking = bookingInput?.booking || bookingInput;
     let extended = extendedInput || (bookingInput?.booking ? bookingInput : null);
     const id = bookingIdOf(booking);
@@ -390,7 +393,8 @@ export async function importCalendarBooking(bookingInput, extendedInput) {
 
     const pendingMatch = await findRecentOrderWithoutBooking(booking);
     if (pendingMatch) {
-        await attachBookingId(pendingMatch, id);
+        const attached = await attachBookingId(pendingMatch, id);
+        if (auto) await appendSyncLog(attached, `${AUTO_TAG}: ההזמנה חוברה ליומן`, AUTO_USER);
         return { imported: false, reason: 'attached_existing', orderId: pendingMatch._id };
     }
 
@@ -403,7 +407,8 @@ export async function importCalendarBooking(bookingInput, extendedInput) {
     if (!workshopStart) return { imported: false, reason: 'no_start' };
 
     const slot = bookingSlot(booking);
-    const counts = countParticipants(booking, workshopType, true);
+    const isSiteBooking = auto && !!(booking.createdBy?.anonymousVisitorId || booking.createdBy?.memberId);
+    const counts = countParticipants(booking, workshopType, !isSiteBooking);
     const { staffId, staffName: resourceName } = extractStaff(booking);
     const staffName = await staffDisplayName(staffId, resourceName);
     const pay = ecomTotals(extended);
@@ -412,7 +417,8 @@ export async function importCalendarBooking(bookingInput, extendedInput) {
     const now = new Date();
     const phone = contactPhone(booking);
     const notes = [
-        IMPORT_TAG,
+        isSiteBooking ? null : IMPORT_TAG,
+        auto ? AUTO_TAG : null,
         staffName ? `עובד/ת: ${staffName}` : null,
         unpaid ? 'סטטוס תשלום ביומן: טרם שולם' : (paymentStatus ? `סטטוס תשלום ביומן: ${paymentStatus}` : null),
     ].filter(Boolean).join('\n');
@@ -443,17 +449,17 @@ export async function importCalendarBooking(bookingInput, extendedInput) {
         customerNotes: '',
         internalNotes: notes,
         status: 'paid',
-        manualOrder: true,
+        manualOrder: !isSiteBooking,
         deadlineAt: computeSketchEditingDeadline(workshopStart, now).deadline,
         showPriceToParticipants: false,
         notifyOnSelection: false,
         selectionMode: null,
         actionLog: [{
             timestamp: now.toISOString(),
-            user: 'מערכת (Wix Bookings)',
-            action: staffName
+            user: auto ? AUTO_USER : 'מערכת (Wix Bookings)',
+            action: (staffName
                 ? `ההזמנה נוספה מיומן Wix Bookings עם העובד/ת ${staffName}`
-                : 'ההזמנה נוספה מיומן Wix Bookings',
+                : 'ההזמנה נוספה מיומן Wix Bookings') + (auto ? ` — ${AUTO_TAG}` : ''),
         }],
     }, SA);
 
@@ -509,19 +515,19 @@ export async function importCalendarBookingFromEvent(event) {
     return importCalendarBooking(fetched?.booking || booking, fetched?.extended || null);
 }
 
-function bookingStatus(booking) {
+export function bookingStatus(booking) {
     return String(booking?.status || '').toUpperCase();
 }
 
-function isCancelledBooking(booking) {
+export function isCancelledBooking(booking) {
     const status = bookingStatus(booking);
     return status === 'CANCELED' || status === 'CANCELLED' || status === 'DECLINED';
 }
 
-async function appendSyncLog(order, action) {
+export async function appendSyncLog(order, action, user = 'מערכת (Wix Bookings)') {
     const actionLog = [{
         timestamp: new Date().toISOString(),
-        user: 'מערכת (Wix Bookings)',
+        user,
         action,
     }, ...(order.actionLog || [])].slice(0, 200);
     return wixData.update('WorkshopOrders', { ...order, actionLog }, SA);
@@ -719,68 +725,4 @@ export async function syncCalendarBookingFromEvent(event, options = {}) {
     let booking = fetched?.booking || eventBooking || { _id: id };
     if (options.status) booking = { ...booking, status: options.status };
     return syncCalendarBookingToOrder(booking, fetched?.extended || null);
-}
-
-async function loadServiceBookings(serviceIds, startDate, endDate, statuses) {
-    if (!serviceIds?.length) return [];
-    const statusList = (statuses || ['CONFIRMED']).map((s) => String(s).toUpperCase());
-    const filters = [
-        {
-            'bookedEntity.item.slot.serviceId': { $in: serviceIds },
-            startDate: { $gte: startDate.toISOString(), $lte: endDate.toISOString() },
-        },
-        {
-            'booking.bookedEntity.slot.serviceId': { $in: serviceIds },
-            'booking.startDate': { $gte: startDate.toISOString(), $lte: endDate.toISOString() },
-        },
-    ];
-    const byId = new Map();
-    for (const filter of filters) {
-        try {
-            const rows = await queryExtended(filter, { withEcomOrder: true });
-            for (const entry of rows) {
-                const booking = unwrapExtended(entry).booking;
-                const id = bookingIdOf(booking);
-                const status = bookingStatus(booking);
-                if (!id || byId.has(id)) continue;
-                if (statusList.length && status && !statusList.includes(status)) continue;
-                byId.set(id, entry);
-            }
-            if (byId.size) break;
-        } catch (err) {
-            console.warn('[calendarBookingImport] range query failed:', err?.message || err);
-        }
-    }
-    return [...byId.values()];
-}
-
-/** Backfill confirmed calendar bookings in range that have no WorkshopOrders row. */
-export async function importUncoveredCalendarBookings({ startDate, endDate, serviceIds, coveredBookingIds }) {
-    return syncCalendarBookingsInRange({ startDate, endDate, serviceIds, coveredBookingIds });
-}
-
-/** Import new calendar bookings and apply calendar edits onto existing orders. */
-export async function syncCalendarBookingsInRange({ startDate, endDate, serviceIds, coveredBookingIds }) {
-    const covered = coveredBookingIds instanceof Set ? coveredBookingIds : new Set(coveredBookingIds || []);
-    const rows = await loadServiceBookings(serviceIds, startDate, endDate, ['CONFIRMED', 'CANCELED', 'DECLINED']);
-    let changed = 0;
-    for (const entry of rows) {
-        const { booking, extended } = unwrapExtended(entry);
-        const id = bookingIdOf(booking);
-        if (!id) continue;
-        try {
-            if (!covered.has(id) && bookingStatus(booking) === 'CONFIRMED') {
-                const imported = await importCalendarBooking(booking, extended);
-                if (imported?.imported || imported?.updated) changed++;
-                if (imported?.orderId) covered.add(id);
-                continue;
-            }
-            if (!covered.has(id) && !isCancelledBooking(booking)) continue;
-            const synced = await syncCalendarBookingToOrder(booking, extended);
-            if (synced?.updated || synced?.imported) changed++;
-        } catch (err) {
-            console.error('[calendarBookingImport] sync failed for', id, err?.message || err);
-        }
-    }
-    return changed;
 }

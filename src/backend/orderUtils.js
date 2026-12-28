@@ -10,15 +10,18 @@ export function normalizeIsraeliPhone(phone) {
     let digits = String(phone).replace(/\D/g, '');
     if (!digits) return '';
 
-    if (digits.startsWith('0')) {
-        digits = digits.slice(1);
-    }
+    // Handles 05…, 972…, 00972… and 97205…
+    digits = digits.replace(/^0+/, '').replace(/^9720*/, '');
+    if (!digits) return '';
 
-    if (!digits.startsWith('972')) {
-        digits = '972' + digits;
-    }
+    return '+972' + digits;
+}
 
-    return '+' + digits;
+/** Amount actually paid: a paid order closed at ₪0 stays 0; unpaid orders fall back to the list price. */
+export function paidAmountOf(order) {
+    const paid = order?.paidTotal;
+    if (order?.status === 'paid' && paid != null && paid !== '') return Number(paid) || 0;
+    return Number(paid) || Number(order?.basePrice) || 0;
 }
 
 /** Israeli local display/storage format — always starts with 0 (e.g. 0523813929). */

@@ -20,7 +20,7 @@ import {
     FORTY_EIGHT_HOURS_MS,
     isTuftingServiceId,
 } from 'backend/sketchEditingPolicy.js';
-import { normalizeIsraeliPhone, getPhoneLookupVariants, phonesMatch, extractBookingIdsFromEcomOrder } from 'backend/orderUtils.js';
+import { normalizeIsraeliPhone, getPhoneLookupVariants, phonesMatch, extractBookingIdsFromEcomOrder, paidAmountOf } from 'backend/orderUtils.js';
 import { buildOrderViewUrl } from 'backend/orderLookupService.js';
 import * as orderReconciliation from 'backend/orderReconciliation.js';
 import {
@@ -2629,7 +2629,7 @@ export const getOrderHistoryForBuyer = webMethod(Permissions.Anyone, async (phon
             orderNumber: order.ecomOrderNumber || null,
             workshopStart: order.workshopStart || null,
             workshopEnd: order.workshopEnd || null,
-            paidTotal: order.paidTotal || order.basePrice || 0,
+            paidTotal: paidAmountOf(order),
             organizerName: order.organizerName || '',
             createdDate: order._createdDate,
         }));
@@ -3764,9 +3764,9 @@ function buildEcomSummaryFromOrder(order) {
         buyerName: order.organizerName || '',
         buyerEmail: order.organizerEmail || '',
         buyerPhone: order.organizerPhone || '',
-        total: order.paidTotal || order.basePrice || 0,
+        total: paidAmountOf(order),
         discount: order.paidDiscount || 0,
-        subtotal: (order.paidTotal || order.basePrice || 0) + (order.paidDiscount || 0),
+        subtotal: paidAmountOf(order) + (order.paidDiscount || 0),
         coupon: order.couponCode ? { code: order.couponCode, name: order.couponName } : null,
         currency: 'ILS',
         organizerNotes: order.customerNotes || order.organizerNotes || '',

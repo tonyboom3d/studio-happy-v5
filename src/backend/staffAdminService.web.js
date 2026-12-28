@@ -38,6 +38,7 @@ import {
 import { TASK_TYPES, TASK_LABELS } from 'backend/timeClockService.web.js';
 import { getOrdersGroupDetails, logOrderAction } from 'backend/dashboardService.web.js';
 import { loadCupLabels } from 'backend/sessionGroups.js';
+import { paidAmountOf } from 'backend/orderUtils.js';
 import { reconcileManualPaymentLinkOrder } from 'backend/manualOrders.js';
 import { syncHebcalHolidays } from 'backend/holidayService.js';
 import { TUFTING_SERVICE_IDS } from 'backend/sketchEditingPolicy.js';
@@ -565,7 +566,7 @@ export const getWorkshopOrderGroups = webMethod(Permissions.SiteMember, async (d
             organizerEmail: x.email || o.organizerEmail || '',
             adults: o.adults || 0,
             children: o.children || 0,
-            paidTotal: unpaid ? (o.basePrice || 0) : (x.paidTotal ?? (o.paidTotal || o.basePrice || 0)),
+            paidTotal: unpaid ? (o.basePrice || 0) : (x.paidTotal ?? paidAmountOf(o)),
             paidDiscount: x.paidDiscount || 0,
             couponCode: x.couponCode || '',
             couponName: x.couponName || '',

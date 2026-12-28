@@ -15,6 +15,7 @@ import { processCeramicPhotoNotifications } from 'backend/ceramicPhotos/ceramicP
 import { processCheckinReminders } from 'backend/checkin/checkinReminders.js';
 import { reconcileManualPaymentLinkOrder } from 'backend/manualOrders.js';
 import { processQuotePaymentReminders } from 'backend/quotePaymentReminders.js';
+import { fillMissingFutureOrders } from 'backend/futureOrdersCheck.js';
 
 const SA = { suppressAuth: true, suppressHooks: true };
 
@@ -331,6 +332,11 @@ export async function processCheckinRemindersTick40() {
         console.error('[jobs] processCheckinRemindersTick40 failed:', err?.message || err);
         return { sent: 0, skipped: 0, scanned: 0 };
     });
+}
+
+/** Hourly (jobs.config): adds future calendar bookings missing from WorkshopOrders. Failures surface as a failed job run. */
+export async function fillMissingFutureOrdersHourly() {
+    return fillMissingFutureOrders();
 }
 
 /** Daily (jobs.config): net-term quote payment sync + due-date reminders. */

@@ -10,6 +10,7 @@
  */
 import wixData from 'wix-data';
 import { findTodayWorkshopsByPhone } from 'backend/studioUpsell/identify.js';
+import { paidAmountOf } from 'backend/orderUtils.js';
 
 const SA = { suppressAuth: true };
 const ISRAEL_TZ = 'Asia/Jerusalem';
@@ -106,7 +107,7 @@ export function buildOrderDto(order) {
         children: order.children || 0,
         rugCount: order.rugCount || 0,
         extraCandleCount: order.extraCandleCount || 0,
-        total: order.paidTotal || order.basePrice || 0,
+        total: paidAmountOf(order),
         items: mapItemsForReceipt(order),
         checkedInAt: order.checkedInAt || null,
     };

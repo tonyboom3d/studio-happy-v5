@@ -209,7 +209,7 @@ export async function linkWorkshopOrderToEcom(workshopOrder, ecomOrderInput) {
 
     // Support both Thank You page format (totals) and orders API format (priceSummary)
     const totals = ecomOrder?.totals || ecomOrder?.priceSummary || {};
-    const totalAmount = totals.total?.amount ? parseFloat(totals.total.amount) : (totals.total || 0);
+    const totalAmount = parseFloat(totals.total?.amount ?? totals.total);
     const discountAmount = totals.discount?.amount ? parseFloat(totals.discount.amount) : (totals.discount || 0);
 
     // Support both formats for coupon
@@ -221,7 +221,7 @@ export async function linkWorkshopOrderToEcom(workshopOrder, ecomOrderInput) {
         ecomOrderId: ecomOrder._id,
         ecomOrderNumber: ecomOrder.number || null,
         status: 'paid',
-        paidTotal: totalAmount || workshopOrder.basePrice || 0,
+        paidTotal: Number.isFinite(totalAmount) ? totalAmount : (workshopOrder.basePrice || 0),
         paidDiscount: discountAmount,
         couponCode: coupon?.code || null,
         couponName: coupon?.name || null,

@@ -12,7 +12,7 @@
 import wixData from 'wix-data';
 import wixSecretsBackend from 'wix-secrets-backend';
 import { fetch } from 'wix-fetch';
-import { normalizeIsraeliPhone } from 'backend/orderUtils.js';
+import { normalizeIsraeliPhone, paidAmountOf } from 'backend/orderUtils.js';
 import { hasPhoneMarketingConsent, waitForPhoneMarketingConsent } from 'backend/marketingConsentService.web.js';
 
 const MANYCHAT_BASE_URL = 'https://api.manychat.com';
@@ -544,7 +544,7 @@ function buildItemsLine(order, workshopType) {
 
 function buildOrderCustomFields(order, notificationType = 'order_confirmed') {
     const workshopType = order?.workshopType || 'tufting';
-    const total = order?.paidTotal || order?.basePrice || 0;
+    const total = paidAmountOf(order);
     const cupsCount = Array.isArray(order?.selectedProducts)
         ? order.selectedProducts.reduce((sum, p) => sum + (Number(p.quantity) || 1), 0)
         : 0;

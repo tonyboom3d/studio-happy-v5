@@ -144,6 +144,19 @@ const HANDOFF_UNKNOWN_PHRASES = [
     'לא הצלחתי למצוא',
 ];
 
+// Whole-word match, so "מוקדם" doesn't count as "מוקד".
+const HUMAN_REQUEST_PHRASES = [
+    'נציג', 'נציגה', 'מענה אנושי', 'שירות לקוחות', 'אדם אמיתי', 'מוקד',
+    'לדבר עם מישהו', 'לדבר עם בן אדם',
+];
+const HUMAN_REQUEST_REGEX = new RegExp(
+    `(^|[^א-ת])[והלמש]{0,2}(${HUMAN_REQUEST_PHRASES.map(normalize).join('|')})($|[^א-ת])`
+);
+
+export function isHumanRequest(userMessage) {
+    return HUMAN_REQUEST_REGEX.test(normalize(userMessage));
+}
+
 const AI_CODES = ['HUMAN_AGENT', 'CHECK_ORDER', 'CHECK_AVAILABILITY', 'NO_ANSWER'];
 const AI_CODE_REGEX = new RegExp(`\\b(${AI_CODES.join('|')})\\b`, 'g');
 

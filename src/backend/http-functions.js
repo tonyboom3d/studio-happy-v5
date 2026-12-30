@@ -1,6 +1,6 @@
 import { ok, badRequest, serverError, response } from 'wix-http-functions';
 import wixSecretsBackend from 'wix-secrets-backend';
-import { checkRateLimit, checkGuardrails, detectHandoff, parseAiCode, HANDOFF_REPLY_DEFAULT } from 'backend/aiGuardrails.js';
+import { checkRateLimit, checkGuardrails, detectHandoff, parseAiCode, isHumanRequest, HANDOFF_REPLY_DEFAULT } from 'backend/aiGuardrails.js';
 import {
   tagHandoff,
   syncAiResponseFields,
@@ -275,6 +275,20 @@ export async function post_manychatMessage(request) {
         headers: { 'Content-Type': 'application/json' },
         body: { status: 'rate_limited', ...rateBody },
       });
+    }
+
+    // Explicit human request — skip the model.
+    if (isHumanRequest(userMessage)) {
+      await tagHandoff(subscriberId, 'human_agent');
+      await upsertUserConversation(subscriberId, {
+        needsHumanReview: true,
+        needsReviewAt: new Date(),
+        lastActive: new Date(),
+        lastWorkshop: workshopName,
+      });
+      const humanBody = aiOkBody({ reply: 'מעבירים אותך לנציג אנושי 🙏', needsHandoff: true, aiCode: 'HUMAN_AGENT' });
+      await syncAiResponseFields(subscriberId, humanBody);
+      return ok({ headers: { 'Content-Type': 'application/json' }, body: humanBody });
     }
 
     const routingAction = detectSuggestedAction(userMessage, workshopName);

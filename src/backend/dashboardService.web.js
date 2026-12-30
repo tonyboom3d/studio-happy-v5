@@ -1456,6 +1456,12 @@ function cmsWorkshopKey(order) {
     return null;
 }
 
+/** Cancelled orders keep stale times; use them only when the whole group is cancelled. */
+function timingOrders(groupOrders) {
+    const active = groupOrders.filter((o) => !o.cancelledAt);
+    return active.length ? active : groupOrders;
+}
+
 function workshopIdFromCmsKey(cmsKey, sampleOrder) {
     if (sampleOrder?.sessionId) return sampleOrder.sessionId;
     return cmsKey.replace(/^(sid:|slot:)/, '');
@@ -1582,12 +1588,11 @@ export const getInitialDashboardData = webMethod(Permissions.SiteMember, async (
     const orderMatchLog = [];
 
     for (const [cmsKey, groupOrders] of Object.entries(ordersByCmsKey)) {
-        const sample = groupOrders[0];
+        const timing = timingOrders(groupOrders);
+        const sample = timing[0];
         const workshopId = workshopIdFromCmsKey(cmsKey, sample);
-        const calSession = pickCalendarSessionForOrderGroup(groupOrders, idLookup, sessions);
-        const start = sample.workshopStart
-            ? new Date(sample.workshopStart)
-            : (calSession?.start || null);
+        const calSession = pickCalendarSessionForOrderGroup(timing, idLookup, sessions);
+        const start = calSession?.start || coerceDate(sample.workshopStart);
 
         if (sample.sessionId) idLookup[sample.sessionId] = workshopId;
         if (calSession) {
@@ -2992,7 +2997,7 @@ async function enrichOrdersIntoDashboardPayload(rawOrders, { typesMap, serviceId
     const workshopRows = [];
 
     for (const [cmsKey, groupOrders] of Object.entries(ordersByCmsKey)) {
-        const sample = groupOrders[0];
+        const sample = timingOrders(groupOrders)[0];
         const workshopId = workshopIdFromCmsKey(cmsKey, sample);
         const { typeId, typeInfo } = resolveWorkshopType(typesMap, serviceIdToTypeId, sample.serviceId);
         const start = sample.workshopStart ? new Date(sample.workshopStart) : null;

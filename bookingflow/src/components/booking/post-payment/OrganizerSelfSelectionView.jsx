@@ -8,6 +8,7 @@ import SketchCatalogSheet from './SketchCatalogSheet';
 import AISketchModal from './AISketchModal';
 import EnlargeableSketchImage from './EnlargeableSketchImage';
 import { getSelectionDisplaySize, selectionWants90Upgrade } from '@/lib/utils';
+import { SKETCH_FRAME_TYPES, SKETCH_FRAME_LABELS, isSketchFrameType } from '@/lib/sketchFrameTypes';
 import {
   SKETCH_STATUS,
   getSketchStatusShortLabel,
@@ -52,11 +53,11 @@ function mapSelectionToSketch(s) {
     rugIndex: s.rugIndex,
     sketchStatus: normalizeSketchStatus(s.sketchStatus),
     upgradePaymentStatus: s.upgradePaymentStatus || null,
+    frameType: s.frameType || null,
     ...(s.source === 'ai' ? {
       aiOriginalImage: s.aiOriginalImage || null,
       aiColors: s.aiColors || null,
       aiTaskId: s.aiTaskId || null,
-      frameType: s.frameType || null,
       aiCroppedImage: s.aiCroppedImage || null,
     } : {}),
   };
@@ -467,6 +468,7 @@ export default function OrganizerSelfSelectionView({
             source: 'catalog',
             rugIndex,
             sketchStatus: SKETCH_STATUS.OPEN,
+            frameType: null,
           }],
         };
       });
@@ -585,6 +587,20 @@ export default function OrganizerSelfSelectionView({
     setEditingNameIdx(null);
   };
 
+  const updateSketchFrame = (cardIdx, sketchIdx, frameType) => {
+    const sketch = cards[cardIdx]?.sketches[sketchIdx];
+    if (isSketchStaffLocked(sketch)) {
+      setReviewError(`הסקיצה בסטטוס "${getSketchStatusLabel(sketch.sketchStatus)}" ולא ניתנת לשינוי`);
+      return;
+    }
+    setCards(prev => prev.map((c, i) => {
+      if (i !== cardIdx) return c;
+      const updated = [...c.sketches];
+      updated[sketchIdx] = { ...updated[sketchIdx], frameType };
+      return { ...c, sketches: updated };
+    }));
+  };
+
   const updateSketchSize = (cardIdx, sketchIdx, newSize) => {
     const sketch = cards[cardIdx]?.sketches[sketchIdx];
     if (isSketchStaffLocked(sketch)) {
@@ -629,6 +645,11 @@ export default function OrganizerSelfSelectionView({
     const card = cards[reviewCardIdx];
     if (card.sketches.length < card.adults) {
       setReviewError(`יש לבחור לפחות ${card.adults} סקיצות (נבחרו ${card.sketches.length})`);
+      return;
+    }
+    const missingFrame = card.sketches.find((s) => !isSketchStaffLocked(s) && !isSketchFrameType(s.frameType));
+    if (missingFrame) {
+      setReviewError('יש לבחור צורת שטיח לכל סקיצה לפני השמירה');
       return;
     }
     setReviewError('');
@@ -703,12 +724,12 @@ export default function OrganizerSelfSelectionView({
             canvasSize: sketch.size || '60x60',
             participantId: card.participantId || null,
             participantName: card.name,
+            frameType: sketch.frameType || null,
             ...(sketch.source === 'ai' ? {
               source: 'ai',
               aiOriginalImage,
               aiColors,
               aiTaskId,
-              frameType: sketch.frameType || null,
               aiCroppedImage,
             } : {}),
           };
@@ -1451,6 +1472,21 @@ export default function OrganizerSelfSelectionView({
                                   ? '90×90 ס"מ (אין מקום פנוי)'
                                   : '90×90 ס"מ (+₪299)'}
                               </option>
+                            </select>
+                            )}
+                            {!locked && (
+                            <select
+                              value={sketch.frameType || ''}
+                              onChange={(e) => updateSketchFrame(reviewCardIdx, si, e.target.value)}
+                              className="text-[12px] border border-[#e8e8e8] rounded-lg px-2 py-1 bg-white text-[#464646] focus:outline-none focus:border-[#5E2F88]"
+                            >
+                              <option value="" disabled>בחרו צורה...</option>
+                              {sketch.frameType === 'rectangle' && (
+                                <option value="rectangle">{SKETCH_FRAME_LABELS.rectangle}</option>
+                              )}
+                              {SKETCH_FRAME_TYPES.map((id) => (
+                                <option key={id} value={id}>{SKETCH_FRAME_LABELS[id]}</option>
+                              ))}
                             </select>
                             )}
                           </div>

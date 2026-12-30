@@ -152,7 +152,7 @@ $w.onReady(async function () {
     if (iframe) {
         const current = iframe.src || '';
         const hash = current.includes('#') ? current.slice(current.indexOf('#')) : '#/order';
-        iframe.src = `https://tonyboom3d.github.io/studio-happy-v5/?v=20261117-sketch-shapes3${hash}`;
+        iframe.src = `https://tonyboom3d.github.io/studio-happy-v5/?v=20261230-rect-orient${hash}`;
     }
 
     // section4 is always visible (set in Editor).

@@ -516,7 +516,8 @@ var __wdTemplateHtml = `
                     <select id="sketchUploadShape" class="compact-input w-full bg-gray-50 py-2.5" onchange="refreshSketchUploadConfirm()">
                         <option value="">בחרו צורה...</option>
                         <option value="square">ריבוע</option>
-                        <option value="rectangle">מלבן</option>
+                        <option value="rectangleLandscape">מלבן-רוחב</option>
+                        <option value="rectanglePortrait">מלבן-אורך</option>
                         <option value="circle">עיגול</option>
                         <option value="custom">צורני</option>
                     </select>
@@ -1767,7 +1768,8 @@ function __wdInjectGlobalAssets() {
         // dashboard-action CustomEvents up to the Velo page code.
         let __wdHostElement = null;
 
-        const SKETCH_FRAME_LABELS = { square: 'ריבוע', rectangle: 'מלבן', circle: 'עיגול', custom: 'צורני' };
+        const SKETCH_FRAME_LABELS = { square: 'ריבוע', rectangleLandscape: 'מלבן-רוחב', rectanglePortrait: 'מלבן-אורך', circle: 'עיגול', custom: 'צורני', rectangle: 'מלבן' };
+        const SKETCH_FRAME_EDIT_KEYS = ['square', 'rectangleLandscape', 'rectanglePortrait', 'circle', 'custom'];
 
         function dispatchDashboardAction(type, payload) {
             if (!__wdHostElement) return;
@@ -4637,6 +4639,9 @@ function __wdInjectGlobalAssets() {
                         const sketchNumberBadge = `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">סקיצה ${sketchNum}</span>`;
 
                         const frameTypeLabels = SKETCH_FRAME_LABELS;
+                        const frameEditKeys = s.frameType === 'rectangle'
+                            ? ['square', 'rectangle', ...SKETCH_FRAME_EDIT_KEYS.slice(1)]
+                            : SKETCH_FRAME_EDIT_KEYS;
                         const canReplaceSketch = !isCancelled && !sketchCollected
                             && hasDashboardPermission('editSketchStatus');
                         const replaceBtnHtml = canReplaceSketch
@@ -4644,7 +4649,7 @@ function __wdInjectGlobalAssets() {
                             : '';
                         const canEditFrame = !isCancelled && !sketchCollected && hasDashboardPermission('editSketchStatus');
                         const frameSelectHtml = canEditFrame
-                            ? `<div class="z-10 flex items-center gap-2"><span class="text-[11px] font-bold text-gray-500 shrink-0">צורה:</span><select onchange="updateSketchFrame('${o.id}', '${s.id}', this.value, this)" class="compact-input flex-1 py-1.5 text-xs bg-gray-50 font-medium" title="צורת השטיח"><option value="" disabled ${s.frameType ? '' : 'selected'}>בחרו צורה...</option>${Object.keys(frameTypeLabels).map((k) => `<option value="${k}" ${s.frameType === k ? 'selected' : ''}>${frameTypeLabels[k]}</option>`).join('')}</select></div>`
+                            ? `<div class="z-10 flex items-center gap-2"><span class="text-[11px] font-bold text-gray-500 shrink-0">צורה:</span><select onchange="updateSketchFrame('${o.id}', '${s.id}', this.value, this)" class="compact-input flex-1 py-1.5 text-xs bg-gray-50 font-medium" title="צורת השטיח"><option value="" disabled ${s.frameType ? '' : 'selected'}>בחרו צורה...</option>${frameEditKeys.map((k) => `<option value="${k}" ${s.frameType === k ? 'selected' : ''}>${frameTypeLabels[k]}</option>`).join('')}</select></div>`
                             : '';
                         const frameBadge = !canEditFrame && s.frameType && frameTypeLabels[s.frameType]
                             ? `<span class="text-[10px] font-bold px-2 py-0.5 bg-purple-50 text-purple-700 rounded-md border border-purple-100 shadow-sm" title="מסגרת">${frameTypeLabels[s.frameType]}</span>`
@@ -4686,6 +4691,7 @@ function __wdInjectGlobalAssets() {
                                         ${statusLabel}
                                     </div>
                                 </div>
+                                ${frameSelectHtml}
                                 <div class="z-10">
                                     ${sketchCollected
                                         ? `<select disabled class="compact-input w-full py-1.5 text-xs bg-emerald-50 font-medium text-emerald-800 pointer-events-none" title="הפריט נאסף"><option selected>${statusLabel}</option></select>`
@@ -4699,7 +4705,6 @@ function __wdInjectGlobalAssets() {
                                         ${showStatusOption('לא מאושרת לביצוע') ? `<option value="לא מאושרת לביצוע" ${s.status==='לא מאושרת לביצוע'?'selected':''} ${!canRejectSketchStatus?'disabled':''}>לא מאושרת לביצוע</option>` : ''}
                                     </select>`}
                                 </div>
-                                ${frameSelectHtml}
                                 ${replaceBtnHtml}
                             </div>
                         `;
@@ -5401,7 +5406,7 @@ function __wdInjectGlobalAssets() {
             document.getElementById('sketchUploadContext').textContent = sketch
                 ? formatSketchLogContext(order, sketch)
                 : (order.organizerName || order.groupName || 'סקיצה חדשה');
-            document.getElementById('sketchUploadShape').value = sketch?.frameType || '';
+            document.getElementById('sketchUploadShape').value = SKETCH_FRAME_EDIT_KEYS.includes(sketch?.frameType) ? sketch.frameType : '';
             document.getElementById('sketchUploadFile').value = '';
             const preview = document.getElementById('sketchUploadPreview');
             preview.removeAttribute('src');

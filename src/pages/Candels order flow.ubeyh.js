@@ -17,7 +17,7 @@ const CANDLES_SERVICE_ID_LIST = Object.values(CANDLES_SERVICE_IDS);
 
 // GitHub Pages caches index.html aggressively — bump v= when bookingflow changes.
 const BOOKINGFLOW_IFRAME_SRC =
-    'https://tonyboom3d.github.io/studio-happy-v5/?v=20261117-sketch-shapes3#/candels';
+    'https://tonyboom3d.github.io/studio-happy-v5/?v=20261230-rect-orient#/candels';
 
 // Published editor may still use the old element ID
 function getHtmlFrame() {

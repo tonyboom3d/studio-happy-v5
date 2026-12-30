@@ -3314,12 +3314,13 @@ export const saveSketchSelection = webMethod(Permissions.Anyone, async (selectio
         expectedUpdatedDate,
     } = selectionData;
 
+    const VALID_FRAME_TYPES = ['square', 'rectangle', 'rectangleLandscape', 'rectanglePortrait', 'circle', 'custom'];
+    const normalizedFrameType = VALID_FRAME_TYPES.includes(frameType) ? frameType : null;
     const aiFields = source === 'ai' ? {
         source: 'ai',
         aiOriginalImage: aiOriginalImage || null,
         aiColors: Array.isArray(aiColors) ? aiColors.join(',') : (aiColors || null),
         aiTaskId: aiTaskId || null,
-        frameType: ['square', 'rectangle', 'circle', 'custom'].includes(frameType) ? frameType : null,
         aiCroppedImage: aiCroppedImage || null,
     } : {};
 
@@ -3463,6 +3464,7 @@ export const saveSketchSelection = webMethod(Permissions.Anyone, async (selectio
             confirmedAt: new Date(),
             ...upgradeFields,
             ...aiFields,
+            frameType: normalizedFrameType || prev.frameType || null,
         }, SA);
     } else {
         const requestedSize = canvasSize || '60x60';
@@ -3488,6 +3490,7 @@ export const saveSketchSelection = webMethod(Permissions.Anyone, async (selectio
             phoneNumber: phoneNumber || null,
             confirmedAt: new Date(),
             ...aiFields,
+            frameType: normalizedFrameType,
         }, SA);
     }
 

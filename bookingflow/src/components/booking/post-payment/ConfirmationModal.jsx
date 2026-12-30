@@ -1,7 +1,16 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { AlertTriangle, Check, AlertCircle, Loader2 } from 'lucide-react';
+import { AlertTriangle, Check, AlertCircle, Loader2, Square, RectangleHorizontal, RectangleVertical, Circle, Shapes } from 'lucide-react';
+import { SKETCH_FRAME_TYPES, SKETCH_FRAME_LABELS, sketchFrameLabel } from '@/lib/sketchFrameTypes';
+
+const FRAME_ICONS = {
+  square: Square,
+  rectangleLandscape: RectangleHorizontal,
+  rectanglePortrait: RectangleVertical,
+  circle: Circle,
+  custom: Shapes,
+};
 
 const DELAY_KEY = 'sketch_confirm_delay_done';
 
@@ -17,9 +26,11 @@ export default function ConfirmationModal({
   skipNameStep = false,
   initialStep = 'size',
   size90Disabled = false,
+  existingFrameType = null,
 }) {
   const [step, setStep] = useState(initialStep);
   const [selectedSize, setSelectedSize] = useState(null);
+  const [selectedFrame, setSelectedFrame] = useState(existingFrameType || null);
   const [participantName, setParticipantName] = useState(existingName || '');
   const [countdown, setCountdown] = useState(0);
   const [confirmed, setConfirmed] = useState(false);
@@ -37,6 +48,7 @@ export default function ConfirmationModal({
     if (!open) {
       setStep(initialStep);
       setSelectedSize(null);
+      setSelectedFrame(existingFrameType || null);
       setParticipantName(existingName || '');
       setCountdown(0);
       setConfirmed(false);
@@ -45,7 +57,7 @@ export default function ConfirmationModal({
       setSaveErrorMessage('');
       setDeadlineError(false);
     }
-  }, [open, existingName, initialStep]);
+  }, [open, existingName, existingFrameType, initialStep]);
 
   useEffect(() => {
     if (step !== 'confirm') return;
@@ -64,6 +76,11 @@ export default function ConfirmationModal({
   const handleSizeSelect = (size) => {
     if (size === '90x90' && size90Disabled) return;
     setSelectedSize(size);
+    setStep('shape');
+  };
+
+  const handleFrameSelect = (frameType) => {
+    setSelectedFrame(frameType);
     setStep((requireName && !skipNameStep) ? 'name' : 'confirm');
   };
 
@@ -73,6 +90,7 @@ export default function ConfirmationModal({
 
   const handleConfirm = async () => {
     if (isExpired) { setDeadlineError(true); return; }
+    if (!selectedFrame) { setStep('shape'); return; }
     if (saving) return;
     setSaveError(false);
     setSaveErrorMessage('');
@@ -80,7 +98,8 @@ export default function ConfirmationModal({
     try {
       await onConfirm(
         selectedSize,
-        (requireName && !skipNameStep) ? participantName.trim() : null
+        (requireName && !skipNameStep) ? participantName.trim() : null,
+        selectedFrame,
       );
       setConfirmed(true);
       if (!hasDelayedRef.current) {
@@ -180,6 +199,35 @@ export default function ConfirmationModal({
             </>
           )}
 
+          {!confirmed && !saving && step === 'shape' && (
+            <>
+              <h3 className="text-lg font-bold text-[#581E83] mb-1">בחירת צורת שטיח</h3>
+              <p className="text-sm text-[#464646]/70 mb-4">{sketchTitle}</p>
+              <div className="w-full grid grid-cols-2 gap-2">
+                {SKETCH_FRAME_TYPES.map((id) => {
+                  const Icon = FRAME_ICONS[id];
+                  const selected = selectedFrame === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => handleFrameSelect(id)}
+                      className={`flex items-center gap-2 p-3 rounded-xl border-2 transition-all text-right ${
+                        selected
+                          ? 'border-[#5E2F88] bg-[#f5f0fa]'
+                          : 'border-[#e8e8e8] bg-white hover:border-[#5E2F88] hover:bg-[#f5f0fa]'
+                      }`}
+                    >
+                      <Icon className="w-5 h-5 text-[#5E2F88] shrink-0" />
+                      <span className="text-[13px] font-semibold text-[#581E83]">{SKETCH_FRAME_LABELS[id]}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <Button variant="outline" onClick={() => setStep('size')} className="w-full mt-4 border-[#e8e8e8]">חזרה</Button>
+            </>
+          )}
+
           {!confirmed && !saving && step === 'name' && (
             <>
               <h3 className="text-lg font-bold text-[#581E83] mb-1">שם המשתתף/קבוצה</h3>
@@ -193,7 +241,7 @@ export default function ConfirmationModal({
                 autoFocus
               />
               <div className="flex gap-3 w-full">
-                <Button variant="outline" onClick={() => setStep('size')} className="flex-1 border-[#e8e8e8]">חזרה</Button>
+                <Button variant="outline" onClick={() => setStep('shape')} className="flex-1 border-[#e8e8e8]">חזרה</Button>
                 <Button onClick={handleNameNext} disabled={!nameValid} className="flex-1 bg-[#5E2F88] hover:bg-[#7B3DB0] text-white">המשך</Button>
               </div>
             </>
@@ -210,6 +258,9 @@ export default function ConfirmationModal({
                 <p className="text-xs text-[#464646]/60 mt-1" dir="rtl">
                   {selectedSize === '90x90' ? 'גודל: 90*90 ס"מ | תוספת: 299 ש"ח' : 'גודל: 60*60 ס"מ'}
                 </p>
+                {selectedFrame && (
+                  <p className="text-xs text-[#464646]/60 mt-0.5">צורה: {sketchFrameLabel(selectedFrame)}</p>
+                )}
                 {requireName && participantName && (
                   <p className="text-xs text-[#464646]/60 mt-0.5">משתתף: {participantName}</p>
                 )}

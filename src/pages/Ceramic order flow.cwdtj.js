@@ -16,7 +16,7 @@ const CERAMICS_SERVICE_ID_LIST = [
 
 // GitHub Pages caches index.html — bump v= when bookingflow changes.
 const BOOKINGFLOW_IFRAME_SRC =
-    'https://tonyboom3d.github.io/studio-happy-v5/?v=20261117-sketch-shapes3#/ceramics';
+    'https://tonyboom3d.github.io/studio-happy-v5/?v=20261230-rect-orient#/ceramics';
 
 // Published editor may still use the old element ID
 function getHtmlFrame() {

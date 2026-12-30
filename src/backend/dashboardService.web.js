@@ -2344,7 +2344,15 @@ export const deleteSketchImage = webMethod(Permissions.SiteMember, async (orderI
 });
 
 const SA_CONSISTENT = { suppressAuth: true, consistentRead: true };
-const SKETCH_UPLOAD_FRAME_TYPES = ['square', 'rectangle', 'circle', 'custom'];
+const SKETCH_UPLOAD_FRAME_TYPES = ['square', 'rectangle', 'rectangleLandscape', 'rectanglePortrait', 'circle', 'custom'];
+const SKETCH_FRAME_LABELS = {
+    square: 'ריבוע',
+    rectangle: 'מלבן',
+    rectangleLandscape: 'מלבן-רוחב',
+    rectanglePortrait: 'מלבן-אורך',
+    circle: 'עיגול',
+    custom: 'צורני',
+};
 const SKETCH_UPLOAD_MAX_DATAURL_LENGTH = 480 * 1024;
 
 /**
@@ -2469,7 +2477,7 @@ export const updateSketchFrameType = webMethod(Permissions.SiteMember, async (or
     }
 
     const updated = await wixData.update('SketchSelections', { ...sel, frameType }, SA);
-    await logSketchOrderAction(orderId, sel, `צורת השטיח שונתה ל"${{ square: 'ריבוע', rectangle: 'מלבן', circle: 'עיגול', custom: 'צורני' }[frameType]}" על ידי העובד`, options?.user);
+    await logSketchOrderAction(orderId, sel, `צורת השטיח שונתה ל"${SKETCH_FRAME_LABELS[frameType]}" על ידי העובד`, options?.user);
 
     const [participantsByOrderId, orderRecord] = await Promise.all([
         loadParticipantsForOrders([orderId]),

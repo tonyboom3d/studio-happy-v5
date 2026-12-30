@@ -7,6 +7,7 @@ import SketchCatalogSheet from './SketchCatalogSheet';
 import AISketchModal from './AISketchModal';
 import EnlargeableSketchImage from './EnlargeableSketchImage';
 import { getSelectionDisplaySize, selectionWants90Upgrade } from '@/lib/utils';
+import { sketchFrameLabel } from '@/lib/sketchFrameTypes';
 import {
   SKETCH_STATUS,
   getSketchStatusLabel,
@@ -196,7 +197,7 @@ export default function SketchSelectionView({
     setShowModal(true);
   }, [catalogForSlot, isExpired, selectionsMap]);
 
-  const handleModalConfirm = useCallback(async (size, participantName) => {
+  const handleModalConfirm = useCallback(async (size, participantName, frameType) => {
     if (pendingProduct?.rugIndex != null) {
       const sel = selectionsMap[pendingProduct.rugIndex];
       if (sel && isLockedStatus(normalizeSketchStatus(sel.sketchStatus))) {
@@ -207,15 +208,26 @@ export default function SketchSelectionView({
     }
     if (isExpired) { setDeadlineError(true); setShowModal(false); return; }
 
+    const prevSel = selectionsMap[pendingProduct.rugIndex];
+    const source = pendingProduct.source || prevSel?.source || 'catalog';
     const selection = {
       rugIndex: pendingProduct.rugIndex,
       productId: pendingProduct._id,
-      productSnapshot: { title: pendingProduct.title, image: pendingProduct.image, difficulty: pendingProduct.difficulty },
+      productSnapshot: source === 'ai' && prevSel?.productSnapshot
+        ? prevSel.productSnapshot
+        : { title: pendingProduct.title, image: pendingProduct.image, difficulty: pendingProduct.difficulty },
       canvasSize: size,
       title: pendingProduct.title,
       participantName: participantName || null,
-      source: 'catalog',
-      sketchStatus: selectionsMap[pendingProduct.rugIndex]?.sketchStatus || SKETCH_STATUS.OPEN,
+      source,
+      frameType: frameType || pendingProduct.frameType || prevSel?.frameType || null,
+      sketchStatus: prevSel?.sketchStatus || SKETCH_STATUS.OPEN,
+      ...(source === 'ai' ? {
+        aiOriginalImage: prevSel?.aiOriginalImage || null,
+        aiColors: prevSel?.aiColors || null,
+        aiTaskId: prevSel?.aiTaskId || null,
+        aiCroppedImage: prevSel?.aiCroppedImage || null,
+      } : {}),
     };
 
     const minimumCheck = wouldViolateLockedMinimum(existingSelections, {
@@ -374,7 +386,7 @@ export default function SketchSelectionView({
       const current = sel || pending;
       if (!current) return;
       setEditOnlyMode('size');
-      setPendingProduct({ ...current.productSnapshot, _id: current.productId, title: current.productSnapshot?.title, image: current.productSnapshot?.image, rugIndex: slotIndex });
+      setPendingProduct({ ...current.productSnapshot, _id: current.productId, title: current.productSnapshot?.title, image: current.productSnapshot?.image, rugIndex: slotIndex, frameType: current.frameType || null, source: current.source || 'catalog' });
       setShowModal(true);
     } else if (action === 'name') {
       setEditNameValue(participantNames[slotIndex] || '');
@@ -544,6 +556,7 @@ export default function SketchSelectionView({
                       {displaySize === '90x90'
                         ? <span>{'גודל: 90*90 ס"מ'}{(needsUpgradePayment || awaitingApproval) && <span className="text-orange-600 font-medium">{' | תוספת: 299 ש"ח'}</span>}</span>
                         : <span>{'גודל: 60*60 ס"מ'}</span>}
+                      {sketchFrameLabel(display.frameType) ? ` · ${sketchFrameLabel(display.frameType)}` : ''}
                     </p>
                   </div>
                   {(!isLocked || sizePaidLock) && !isReadOnly && !isExpired && (
@@ -641,6 +654,7 @@ export default function SketchSelectionView({
         isFinal={isNearDeadline}
         skipNameStep={!!editOnlyMode}
         size90Disabled={size90Disabled}
+        existingFrameType={pendingProduct?.frameType || selectionsMap[pendingProduct?.rugIndex]?.frameType || null}
       />
 
       {/* Edit action modal */}

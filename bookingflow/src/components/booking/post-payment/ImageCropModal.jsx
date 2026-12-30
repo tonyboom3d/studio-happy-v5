@@ -1,6 +1,6 @@
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { X, Check, Crop as CropIcon, Loader2, Square, RectangleHorizontal, Circle, Shapes, RotateCcw } from 'lucide-react';
+import { X, Check, Crop as CropIcon, Loader2, Square, RectangleHorizontal, RectangleVertical, Circle, Shapes, RotateCcw } from 'lucide-react';
 import ReactCrop, { centerCrop, makeAspectCrop } from 'react-image-crop';
 import 'react-image-crop/dist/ReactCrop.css';
 
@@ -112,8 +112,15 @@ function getCroppedBase64(imageEl, crop, shape) {
   );
 }
 
+function getModeAspect(nextMode, width, height) {
+  if (nextMode === 'circle' || nextMode === 'square') return 1;
+  if (nextMode === 'rectLandscape') return 3 / 2;
+  if (nextMode === 'rectPortrait') return 2 / 3;
+  return width / height;
+}
+
 function buildInitialCrop(width, height, nextMode) {
-  const aspect = (nextMode === 'circle' || nextMode === 'square') ? 1 : width / height;
+  const aspect = getModeAspect(nextMode, width, height);
   return centerCrop(
     makeAspectCrop({ unit: '%', width: 80 }, aspect, width, height),
     width,
@@ -133,14 +140,16 @@ function toPixelCrop(percentCrop, width, height) {
 
 const CROP_MODES = [
   { id: 'square', label: 'ריבוע', Icon: Square },
-  { id: 'rect', label: 'מלבן', Icon: RectangleHorizontal },
+  { id: 'rectLandscape', label: 'מלבן-רוחב', Icon: RectangleHorizontal },
+  { id: 'rectPortrait', label: 'מלבן-אורך', Icon: RectangleVertical },
   { id: 'circle', label: 'עיגול', Icon: Circle },
   { id: 'free', label: 'צורנית', Icon: Shapes },
 ];
 
 const CROP_HINTS = {
   square: 'גררו את המסגרת (יחס 1:1) כדי למקד את האזור הריבועי של השטיח',
-  rect: 'גררו את המסגרת כדי למקד את האזור שיהפוך לסקיצה',
+  rectLandscape: 'גררו את המסגרת לרוחב (יחס 3:2) כדי למקד את אזור המלבן',
+  rectPortrait: 'גררו את המסגרת לאורך (יחס 2:3) כדי למקד את אזור המלבן',
   circle: 'גררו את העיגול כדי למקד את האזור העגול של השטיח',
   free: 'ציירו עם האצבע סביב האזור המדויק שתרצו לשמור',
 };
@@ -329,13 +338,13 @@ function FreeShapeCanvas({ imageUrl, imgRef, points, setPoints, isClosed, setIsC
 
 /**
  * Crop modal. Modes map to the rug shape saved on the sketch:
- *  - 'rect': square / rectangle drag crop
+ *  - 'rectLandscape' / 'rectPortrait': landscape / portrait rectangle drag crop
  *  - 'free': organic freehand lasso
  *  - 'circle': circular drag crop (white outside the circle)
  * Returns a white-flattened JPEG base64 via onConfirm(base64, mode).
  */
 export default function ImageCropModal({ isOpen, imageUrl, onCancel, onConfirm }) {
-  const [mode, setMode] = useState('rect');
+  const [mode, setMode] = useState('square');
   const [crop, setCrop] = useState(null);
   const [completedCrop, setCompletedCrop] = useState(null);
   const [freePoints, setFreePoints] = useState([]);
@@ -349,7 +358,7 @@ export default function ImageCropModal({ isOpen, imageUrl, onCancel, onConfirm }
   // Reset state each time the modal opens
   useEffect(() => {
     if (isOpen) {
-      setMode('rect');
+      setMode('square');
       setCrop(null);
       setCompletedCrop(null);
       setFreePoints([]);
@@ -436,7 +445,7 @@ export default function ImageCropModal({ isOpen, imageUrl, onCancel, onConfirm }
 
         {/* Rug shape */}
         <div className="px-3 pt-3 shrink-0">
-          <div className="grid grid-cols-4 gap-1.5">
+          <div className="grid grid-cols-3 gap-1.5">
             {CROP_MODES.map(({ id, label, Icon }) => (
               <button
                 key={id}
@@ -464,7 +473,7 @@ export default function ImageCropModal({ isOpen, imageUrl, onCancel, onConfirm }
                 crop={crop}
                 onChange={(c) => setCrop(c)}
                 onComplete={(c) => setCompletedCrop(c)}
-                aspect={(mode === 'circle' || mode === 'square') ? 1 : undefined}
+                aspect={getModeAspect(mode, imgRef.current?.width || 1, imgRef.current?.height || 1)}
                 circularCrop={mode === 'circle'}
                 keepSelection
               >

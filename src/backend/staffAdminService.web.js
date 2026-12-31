@@ -1587,7 +1587,7 @@ export const manualAssign = webMethod(Permissions.SiteMember, async (dateKey, wo
     const { role } = await assertEmployeeAccess('manageScheduling');
     const result = await _manualAssignCore(role, dateKey, workshopTypeIds, employeeId, workType, opts);
     await closeResolvedOffersForDate(dateKey);
-    if (opts?.notify !== false) {
+    if (opts?.notify !== false && !opts?.deferFlush) {
         await flushOutbox({ force: true }).catch(err => console.error('[staffAdminService] flushOutbox failed:', err?.message || err));
     }
     return result;

@@ -167,7 +167,9 @@ export const addStudioJob = webMethod(Permissions.SiteMember, async (dateKey, em
             digest: { line: `${dow}, ${date} — ${label} (${startTime}–${endTime})`, kind: 'assigned' },
             vars: { displayName: target.displayName || '', detail: `ל${label} (${startTime}–${endTime}) `, dow, date, portalLink: PORTAL_URL },
         });
-        await flushOutbox({ force: true }).catch(err => console.error('[studioJobs] flushOutbox failed:', err?.message || err));
+        if (!opts.deferFlush) {
+            await flushOutbox({ force: true }).catch(err => console.error('[studioJobs] flushOutbox failed:', err?.message || err));
+        }
     }
     return { ok: true, id: row._id, warning };
 });

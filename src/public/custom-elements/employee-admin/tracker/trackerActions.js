@@ -1,5 +1,41 @@
-import { trkState, renderAssignBar, fitKeys, selectionItems } from './trackerView.js';
-import { handleStudioClick, handleStudioChange } from './trackerStudio.js';
+import { trkState, renderAssignBar, fitKeys, selectionItems, dayWorkshops } from './trackerView.js';
+import { handleStudioClick, handleStudioChange, staleCalendar } from './trackerStudio.js';
+
+/** Adds one `dateKey|typeId` of an employee to the pending list. */
+function addToDraft(st, d, emp, dayKey) {
+    const [dateKey, typeId] = dayKey.split('|');
+    const ws = dayWorkshops(d, dateKey).find(w => w.typeId === typeId);
+    const [item] = selectionItems(d, emp, [dayKey]);
+    st.sel.set(`${emp.id}|${dayKey}`, {
+        employeeId: emp.id, dateKey, typeId, submissionId: item?.submissionId || '',
+        label: [ws?.name, ws?.times[0]].filter(Boolean).join(' '),
+    });
+}
+
+/** Save payload: one item per employee+date+submission, workshops before studio jobs. */
+function draftItems(st) {
+    const groups = {};
+    for (const [key, x] of st.sel) {
+        const g = `${x.employeeId}|${x.dateKey}|${x.submissionId}`;
+        if (!groups[g]) groups[g] = { kind: 'workshop', employeeId: x.employeeId, dateKey: x.dateKey, workshopTypeIds: [], keys: [], ...(x.submissionId ? { submissionId: x.submissionId } : {}) };
+        groups[g].workshopTypeIds.push(x.typeId);
+        groups[g].keys.push(key);
+    }
+    const byDate = (a, b) => a.dateKey.localeCompare(b.dateKey);
+    return [
+        ...Object.values(groups).sort(byDate),
+        ...st.studioDraft.map(x => ({ kind: 'studio', employeeId: x.employeeId, dateKey: x.dateKey, job: x.job, keys: [x.id] })).sort(byDate),
+    ];
+}
+
+/** Keeps only what failed to save. */
+export function handleTrackerResult(ce, result) {
+    if (result.type !== 'adminSaveDraft') return;
+    const st = trkState(ce);
+    const saved = new Set(result.savedKeys || []);
+    for (const key of saved) st.sel.delete(key);
+    st.studioDraft = st.studioDraft.filter(x => !saved.has(x.id));
+}
 
 /** Repaints only the selection bar (checkbox state is already live in the DOM). */
 function paintBar(ce) {
@@ -16,7 +52,7 @@ export function handleTrackerClick(ce, action, target) {
     switch (action) {
         case 'admin-trk-emp': {
             const id = target.dataset.emp;
-            if (st.empId !== id) { st.sel.clear(); st.confirm = false; st.studio = null; }
+            if (st.empId !== id) st.studio = null;
             st.empId = st.empId === id ? null : id;
             ce.render();
             return true;
@@ -27,37 +63,28 @@ export function handleTrackerClick(ce, action, target) {
             return true;
         case 'admin-trk-clear':
             st.sel.clear();
-            st.confirm = false;
-            ce.querySelectorAll('[data-action="admin-trk-ws"]').forEach(el => {
-                el.checked = false;
-                el.closest('.trk-ws')?.classList.remove('sel');
-            });
-            paintBar(ce);
+            st.studioDraft = [];
+            ce.render();
             return true;
-        case 'admin-trk-assign':
-            st.confirm = true;
-            paintBar(ce);
+        case 'admin-trk-draft-del':
+            if (target.dataset.kind === 'studio') st.studioDraft = st.studioDraft.filter(x => x.id !== target.dataset.key);
+            else st.sel.delete(target.dataset.key);
+            ce.render();
             return true;
-        case 'admin-trk-assign-cancel':
-            st.confirm = false;
-            paintBar(ce);
-            return true;
-        case 'admin-trk-assign-confirm': {
-            if (!d?.permissions?.manageScheduling || !st.empId || !st.sel.size) return true;
-            const emp = (d.employees || []).find(e => e.id === st.empId);
-            if (!emp) return true;
-            const items = selectionItems(d, emp, st.sel);
-            st.sel.clear();
-            st.confirm = false;
-            ce._startBusy('מצרף לסדנאות…');
-            ce._dispatch('adminAssignBatch', { employeeId: st.empId, items, notify: st.notify });
+        case 'admin-trk-save': {
+            if (!d?.permissions?.manageScheduling) return true;
+            const items = draftItems(st);
+            if (!items.length) return true;
+            st.studio = null;
+            staleCalendar(ce);
+            ce._startBusy('שומר שיבוצים…');
+            ce._dispatch('adminSaveDraft', { items, notify: st.notify });
             return true;
         }
         case 'admin-trk-mark-fit': {
             const emp = (d?.employees || []).find(e => e.id === st.empId);
             if (!emp) return true;
-            for (const k of fitKeys(d, emp)) st.sel.add(k);
-            st.confirm = false;
+            for (const k of fitKeys(d, emp)) addToDraft(st, d, emp, k);
             ce.render();
             return true;
         }
@@ -84,14 +111,17 @@ export function handleTrackerChange(ce, input) {
     if (action === 'admin-trk-sj-field') return handleStudioChange(ce, input, st);
     if (action === 'admin-trk-ws') {
         const key = input.dataset.key;
-        if (input.checked) st.sel.add(key); else st.sel.delete(key);
+        const d = ce._adminData;
+        const emp = (d?.employees || []).find(e => e.id === st.empId);
+        if (input.checked && emp) addToDraft(st, d, emp, key.slice(key.indexOf('|') + 1));
+        else st.sel.delete(key);
         input.closest('.trk-ws')?.classList.toggle('sel', input.checked);
-        st.confirm = false;
         paintBar(ce);
         return true;
     }
     if (action === 'admin-trk-notify') {
         st.notify = !!input.checked;
+        paintBar(ce);
         return true;
     }
     if (action === 'admin-trk-slots') {

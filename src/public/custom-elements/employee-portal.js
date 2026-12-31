@@ -23,6 +23,7 @@
 import { ADMIN_STYLE, renderAdminTab, handleAdminClick, handleAdminChange, handleAdminDragStart, handleAdminDragEnd, handleAdminDragOver, handleAdminDrop, captureEmployeeFormDraft, captureRuleFormDraft } from './employee-portal-admin.js';
 import { RR_STYLE, renderRescheduleRequestsPanel, handleRescheduleClick, handleRescheduleChange } from './reschedule-requests-panel.js';
 import { handleNewEmployeeResult } from './employee-admin/employeeCreate.js';
+import { handleTrackerResult } from './employee-admin/tracker/trackerActions.js';
 import { CALENDAR_STYLE, handleCalendarClick, handleCalendarChange, handleCalendarInput, handleCalendarData, handleCalendarResult, captureCalendarState, restoreCalendarState, calendarOutsideClick, updateCalendarDrawer } from './schedule-calendar/calendarActions.js';
 
 const EMPLOYEE_SAVE_HOLD_MS = 2000;
@@ -44,20 +45,18 @@ const SILENT_ADMIN_REFRESH_TYPES = new Set([
     'adminApproveSubmission',
     'adminRejectSubmission',
     'adminUpdateWorkType',
-    'adminAssignBatch',
-    'adminStudioAdd',
+    'adminSaveDraft',
     'adminStudioRemove',
 ]);
 
 const ADMIN_REFRESH_TOAST = {
     adminManualAssign: 'העובד/ת שובץ/ה בהצלחה.',
-    adminAssignBatch: 'העובד/ת צורף/ה לסדנאות שנבחרו.',
+    adminSaveDraft: 'השיבוצים נשמרו.',
     adminCancelAssignment: 'השיבוץ עודכן.',
     adminSwapAssignment: 'ההחלפה בוצעה בהצלחה.',
     adminApproveSubmission: 'המשמרת אושרה.',
     adminRejectSubmission: 'המשמרת נדחתה.',
     adminUpdateWorkType: 'סוג העבודה עודכן.',
-    adminStudioAdd: 'העובד/ת שובץ/ה לעבודת סטודיו.',
     adminStudioRemove: 'עבודת הסטודיו הוסרה.',
 };
 
@@ -679,6 +678,7 @@ class EmployeePortal extends HTMLElement {
         this._lastResultTs = null;
         // Admin tab state (employee-portal-admin.js)
         this._tab = 'portal';
+        this._landed = false;                   // first portal-data decides the opening tab
         this._adminData = null;
         this._adminMonth = todayKey().slice(0, 7);
         this._adminView = 'heat';
@@ -1006,6 +1006,13 @@ class EmployeePortal extends HTMLElement {
                 this._viewMonth = (future || this._data.months[0]).monthKey;
             }
             this._restoreRejected();
+            if (!this._landed) {
+                this._landed = true;
+                if (this._data?.user?.permissions?.manageEmployeeSystem) {
+                    this._tab = 'admin';
+                    if (!this._adminData) this._dispatch('adminLoad', { monthKey: this._adminMonth });
+                }
+            }
             if (!this._messagesRequested) {
                 this._messagesRequested = true;
                 this._dispatch('loadMyMessages');
@@ -1308,6 +1315,7 @@ class EmployeePortal extends HTMLElement {
         // moment later when the authoritative admin-data refresh lands —
         // two flashes for one save. Instead, defer the toast (and the single
         // resulting render) until admin-data arrives; see attributeChangedCallback.
+        handleTrackerResult(this, result);
         if (SILENT_ADMIN_REFRESH_TYPES.has(result.type)) {
             if (result.error) {
                 this._busy = null;
@@ -1331,7 +1339,7 @@ class EmployeePortal extends HTMLElement {
             if (result.type === 'adminSwapAssignment' && result.warning) {
                 toastMessage = `ההחלפה בוצעה. ${result.warning}`;
             }
-            if (result.type === 'adminStudioAdd' && result.warning) toastMessage += ` ${result.warning}`;
+            if (result.type === 'adminSaveDraft' && result.warning) toastMessage += ` ${result.warning}`;
             this._pendingAdminToast = { message: toastMessage, kind: 'success' };
             clearTimeout(this._pendingAdminToastTimer);
             // Safety net: if admin-data never arrives (e.g. admin tab wasn't

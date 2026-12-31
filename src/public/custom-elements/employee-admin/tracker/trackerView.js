@@ -17,7 +17,7 @@ export function esc(str) {
 }
 
 export function trkState(ce) {
-    if (!ce._trk) ce._trk = { empId: null, sel: new Set(), confirm: false, notify: true, tableOpen: false, dayFilter: '', empFilter: '', showSlots: false };
+    if (!ce._trk) ce._trk = { empId: null, sel: new Map(), studioDraft: [], notify: true, tableOpen: false, dayFilter: '', empFilter: '', showSlots: false };
     return ce._trk;
 }
 
@@ -119,7 +119,7 @@ export function selectionItems(d, emp, sel) {
 
 function renderWorkshop(ce, d, emp, dateKey, ws, { locked }) {
     const st = trkState(ce);
-    const key = `${dateKey}|${ws.typeId}`;
+    const key = `${emp.id}|${dateKey}|${ws.typeId}`;
     const mine = ws.assignedIds.includes(emp.id);
     const selected = st.sel.has(key);
     const skilled = (emp.skillIds || []).includes(ws.typeId);
@@ -173,35 +173,29 @@ function renderDay(ce, d, emp, dateKey, ctx) {
         <div class="trk-dh"><span class="n">${Number(dateKey.slice(8))}</span><span class="w">יום ${DOW[dow]}</span>${tags}</div>
         ${subs.map(s => renderSubChip(s, showSlot)).join('')}
         ${mode === 'notSubmitted' && !past && !closed && !vacApproved ? '<div class="trk-nosub">לא הוגש</div>' : ''}
-        ${renderStudioChips(d, emp, dateKey, !!d.permissions?.manageScheduling)}
+        ${renderStudioChips(d, emp, dateKey, !!d.permissions?.manageScheduling, trkState(ce))}
         ${workshops.map(ws => renderWorkshop(ce, d, emp, dateKey, ws, { locked })).join('')}
     </div>`;
 }
 
+/** Pending (unsaved) assignments of all employees, saved and notified together. */
 export function renderAssignBar(ce, d) {
     const st = trkState(ce);
-    const emp = (d.employees || []).find(e => e.id === st.empId);
-    const n = st.sel.size;
-    if (!emp || !n) return '<div class="trk-bar" id="trkBar" hidden></div>';
-    const name = esc(emp.displayName);
-    if (st.confirm) {
-        const items = [...st.sel].sort().map(k => {
-            const [dateKey, typeId] = k.split('|');
-            const ws = dayWorkshops(d, dateKey).find(w => w.typeId === typeId);
-            return `<li>${dateKey.slice(8)}/${dateKey.slice(5, 7)} · ${esc(ws?.name || '')}${ws?.times[0] ? ` · ${esc(ws.times[0])}` : ''}</li>`;
-        }).join('');
-        return `<div class="trk-bar" id="trkBar">
-            <span>לצרף את <b>${name}</b> ל-${n} סדנאות?</span><span class="sp"></span>
-            <label><input type="checkbox" data-action="admin-trk-notify" ${st.notify ? 'checked' : ''}> שליחת וואטסאפ</label>
-            <button type="button" class="epa-btn primary" data-action="admin-trk-assign-confirm">אישור</button>
-            <button type="button" class="epa-btn" data-action="admin-trk-assign-cancel">חזרה</button>
-            <ul>${items}</ul>
-        </div>`;
-    }
+    const items = [
+        ...[...st.sel].map(([key, x]) => ({ ...x, kind: 'workshop', key })),
+        ...st.studioDraft.map(x => ({ ...x, kind: 'studio', key: x.id })),
+    ].sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+    if (!items.length) return '<div class="trk-bar" id="trkBar" hidden></div>';
+    const byId = Object.fromEntries((d.employees || []).map(e => [e.id, e]));
+    const people = new Set(items.map(x => x.employeeId)).size;
+    const rows = items.map(x => `<li><span><b>${esc(byId[x.employeeId]?.displayName || '')}</b> · ${x.dateKey.slice(8)}/${x.dateKey.slice(5, 7)} · ${esc(x.label)}</span>
+        <button type="button" data-action="admin-trk-draft-del" data-kind="${x.kind}" data-key="${esc(x.key)}" aria-label="הסרה מהרשימה">✕</button></li>`).join('');
     return `<div class="trk-bar" id="trkBar">
-        <span><b>${n}</b> סדנאות נבחרו · ${name}</span><span class="sp"></span>
-        <button type="button" class="epa-btn primary" data-action="admin-trk-assign">צירוף</button>
+        <span><b>${items.length}</b> שיבוצים ממתינים${people > 1 ? ` · ${people} עובדים` : ''} (טרם נשמרו)</span><span class="sp"></span>
+        <label><input type="checkbox" data-action="admin-trk-notify" ${st.notify ? 'checked' : ''}> שליחת וואטסאפ</label>
+        <button type="button" class="epa-btn primary" data-action="admin-trk-save">${st.notify ? 'שמירה ושליחה' : 'שמירה'}</button>
         <button type="button" class="epa-btn" data-action="admin-trk-clear">ניקוי</button>
+        <ul>${rows}</ul>
     </div>`;
 }
 
@@ -218,7 +212,7 @@ function renderPanel(ce, d, t, emp) {
     const canAssign = !!d.permissions?.manageScheduling;
     const blanks = Array.from({ length: lead }, () => '<div class="trk-day blank"></div>').join('');
     const subDays = new Set(ownRows(ctx.subs).map(s => s.date)).size;
-    const fits = canAssign ? fitKeys(d, emp).filter(k => !st.sel.has(k)) : [];
+    const fits = canAssign ? fitKeys(d, emp).filter(k => !st.sel.has(`${emp.id}|${k}`)) : [];
     return `<div class="trk-panel">
         <div class="trk-panel-head">
             <h4>${esc(emp.displayName)} <span>${t.submitted}/${t.required} משמרות</span></h4>
@@ -236,8 +230,6 @@ function renderPanel(ce, d, t, emp) {
             ${DOW.map(n => `<div class="trk-dow">${n}</div>`).join('')}
             ${blanks}${keys.map(k => renderDay(ce, d, emp, k, ctx)).join('')}
         </div>
-        ${canAssign ? renderAssignBar(ce, d) : ''}
-        ${canAssign ? renderStudioBar(d, emp, st) : ''}
     </div>`;
 }
 
@@ -258,7 +250,6 @@ function renderRow(ce, d, t, emp, open) {
 /** `parts.monthControls` / `parts.submissionsTable` come from the admin module (shared widgets). */
 export function renderTracker(ce, d, parts) {
     const st = trkState(ce);
-    for (const k of st.sel) if (!k.startsWith(d.monthKey)) st.sel.delete(k);
     if (st.studio && !st.studio.dateKey.startsWith(d.monthKey)) st.studio = null;
     const tracker = d.tracker || [];
     const byId = Object.fromEntries((d.employees || []).map(e => [e.id, e]));
@@ -285,6 +276,7 @@ export function renderTracker(ce, d, parts) {
                 <label class="trk-switch"><input type="checkbox" data-action="admin-trk-slots" ${st.showSlots ? 'checked' : ''}>בוקר / צהריים / ערב</label>
             </div>
             <div class="trk-list">${rows || `<div class="ep-empty">${st.empFilter ? 'אין עובדים בסינון זה' : 'אין עובדים פעילים'}</div>`}</div>
+            ${d.permissions?.manageScheduling ? `<div class="trk-dock">${renderStudioBar(d, byId[st.empId], st)}${renderAssignBar(ce, d)}</div>` : ''}
             <div class="trk-more">
                 <button type="button" class="epa-accordion-toggle" data-action="admin-trk-table">
                     <span>טבלת כל ההגשות</span><span class="epa-accordion-arrow">${st.tableOpen ? '▲' : '▼'}</span>

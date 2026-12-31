@@ -84,7 +84,9 @@ export const TRACKER_STYLE = `
 .trk-ws-staff { font-size: 10px; color: #64748b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trk-ws-staff.none { color: #b45309; }
 .trk-ok { color: #16a34a; font-weight: 700; }
-.trk-bar { position: sticky; bottom: 8px; z-index: 5; margin-top: 10px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: #0f172a; color: #fff; border-radius: 12px; padding: 10px 14px; box-shadow: 0 10px 24px rgba(15,23,42,.22); font-size: 12.5px; }
+.trk-dock { position: sticky; bottom: 8px; z-index: 5; display: flex; flex-direction: column; gap: 6px; }
+.trk-dock:not(:has(.trk-bar:not([hidden]))) { display: none; }
+.trk-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: #0f172a; color: #fff; border-radius: 12px; padding: 10px 14px; box-shadow: 0 10px 24px rgba(15,23,42,.22); font-size: 12.5px; }
 .trk-bar[hidden] { display: none; }
 .trk-sj-add { border: 1px dashed #cbd5e1; background: none; border-radius: 6px; font-size: 10px; color: #475569; cursor: pointer; padding: 1px 4px; font-family: inherit; }
 .trk-sj-add:hover { border-color: #3b82f6; color: #1d4ed8; }
@@ -96,7 +98,10 @@ export const TRACKER_STYLE = `
 .trk-bar .sp { flex: 1; }
 .trk-bar label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
 .trk-bar .epa-btn { border-color: transparent; }
-.trk-bar ul { margin: 4px 0 0; padding-inline-start: 18px; font-size: 11.5px; color: #cbd5e1; flex-basis: 100%; }
+.trk-bar ul { margin: 4px 0 0; padding: 0; list-style: none; font-size: 11.5px; color: #cbd5e1; flex-basis: 100%; max-height: 130px; overflow: auto; }
+.trk-bar li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 1px 0; }
+.trk-bar li button { border: 0; background: none; color: inherit; cursor: pointer; }
+.trk-sj-chip.pending { background: #fff; border: 1px dashed #d97706; }
 .trk-more { background: #fff; border: 1px solid #e5e7eb; border-radius: 14px; overflow: hidden; }
 .trk-more-body { padding: 0 12px 12px; }
 @media (max-width: 760px) {

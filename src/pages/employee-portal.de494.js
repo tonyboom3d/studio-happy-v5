@@ -103,6 +103,7 @@ import {
     rejectRescheduleRequest,
 } from 'backend/rescheduleService.web.js';
 import { addStudioJob, removeStudioJob } from 'backend/studioJobsService.web.js';
+import { flushScheduleNotifications } from 'backend/scheduleNotify.web.js';
 import { getScheduleRange, adminUpdateShiftHours, scheduleAssignQuoteStaff, scheduleSaveQuoteNotes, scheduleSetQuoteDuty } from 'backend/scheduleCalendarService.web.js';
 import {
     getManualSessionPricing,
@@ -829,29 +830,37 @@ async function handlePortalAction(portalEl, detail) {
             break;
         }
 
-        case 'adminAssignBatch': {
+        case 'adminSaveDraft': {
+            const savedKeys = [];
             const failed = [];
+            const warnings = [];
+            const opts = { notify: payload?.notify !== false, deferFlush: true };
             for (const item of (payload?.items || [])) {
                 try {
-                    const r = await manualAssign(item.dateKey, item.workshopTypeIds || [], payload?.employeeId, 'WORKSHOP', { notify: payload?.notify !== false, submissionId: item.submissionId });
+                    const r = item.kind === 'studio'
+                        ? await addStudioJob(item.dateKey, item.employeeId, item.job, opts)
+                        : await manualAssign(item.dateKey, item.workshopTypeIds || [], item.employeeId, 'WORKSHOP', { ...opts, submissionId: item.submissionId });
                     if (r?.ok === false || r?.blocked) failed.push(`${item.dateKey}: ${r.reason || r.message || 'נכשל'}`);
+                    else savedKeys.push(...(item.keys || []));
+                    if (r?.warning) warnings.push(r.warning);
                 } catch (err) {
                     failed.push(`${item.dateKey}: ${friendlyError(err)}`);
                 }
             }
+            // One flush at the end → a single digest message per employee.
+            if (opts.notify && savedKeys.length) {
+                await flushScheduleNotifications().catch(err => console.error('[employee-portal] flush failed:', err?.message || err));
+            }
             pushActionResult(portalEl, failed.length
-                ? { type, error: true, message: `חלק מהצירופים נכשלו — ${failed.join(' · ')}` }
-                : { type, ok: true });
+                ? { type, savedKeys, error: true, message: `חלק מהשיבוצים לא נשמרו — ${failed.join(' · ')}` }
+                : { type, savedKeys, ok: true, warning: warnings.join(' ') });
             refreshPortal = false;
             refreshAdmin = true;
             break;
         }
 
-        case 'adminStudioAdd':
         case 'adminStudioRemove': {
-            const result = type === 'adminStudioAdd'
-                ? await addStudioJob(payload?.dateKey, payload?.employeeId, payload?.job, { notify: payload?.notify !== false })
-                : await removeStudioJob(payload?.jobId, { notify: payload?.notify !== false });
+            const result = await removeStudioJob(payload?.jobId, { notify: payload?.notify !== false });
             pushActionResult(portalEl, { type, ...result });
             refreshPortal = false;
             refreshAdmin = true;

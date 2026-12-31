@@ -17,15 +17,20 @@ export function studioStaffLine(d, dateKey, typeId) {
         .map(j => `${studioJobIcon(j)} ${firstName(byId[j.employeeId]?.displayName)}`).join(', ');
 }
 
-/** The open employee's studio jobs on a day. */
-export function renderStudioChips(d, emp, dateKey, canAssign) {
-    return jobsOn(d, dateKey).filter(j => j.employeeId === emp.id).map(j => {
+/** The open employee's studio jobs on a day: saved ones and pending ones. */
+export function renderStudioChips(d, emp, dateKey, canAssign, st) {
+    const chip = (j, pending) => {
         const label = `${STUDIO_JOB_LABELS[j.jobType] || ''} ${j.startTime}–${j.endTime}`;
-        return `<div class="trk-sj-chip" title="${esc(`${label} · ${TIMING_LABELS[j.timing] || ''} · ${j.workshopName || ''}`)}">
+        const tip = `${label} · ${TIMING_LABELS[j.timing] || ''} · ${j.workshopName || ''}${pending ? ' · טרם נשמר' : ''}`;
+        const action = pending ? `data-action="admin-trk-draft-del" data-kind="studio" data-key="${esc(j.id)}"` : `data-action="admin-trk-sj-remove" data-id="${esc(j.id)}"`;
+        return `<div class="trk-sj-chip ${pending ? 'pending' : ''}" title="${esc(tip)}">
             <span>${studioJobIcon(j)} ${esc(label)}</span>
-            ${canAssign ? `<button type="button" data-action="admin-trk-sj-remove" data-id="${esc(j.id)}" aria-label="הסרת עבודת סטודיו">✕</button>` : ''}
+            ${canAssign ? `<button type="button" ${action} aria-label="הסרת עבודת סטודיו">✕</button>` : ''}
         </div>`;
-    }).join('');
+    };
+    const saved = jobsOn(d, dateKey).filter(j => j.employeeId === emp.id).map(j => chip(j, false));
+    const pending = st.studioDraft.filter(x => x.employeeId === emp.id && x.dateKey === dateKey).map(x => chip({ ...x.job, id: x.id }, true));
+    return saved.concat(pending).join('');
 }
 
 export function renderStudioAddButton(dateKey, typeId) {
@@ -41,7 +46,7 @@ function timesFor(d, f) {
 export function renderStudioBar(d, emp, st) {
     const f = st.studio;
     const type = f && typeOn(d, f.dateKey, f.typeId);
-    if (!type) return '';
+    if (!type || !emp) return '';
     const sel = (field, val, list) => `<select class="trk-sj-in" data-action="admin-trk-sj-field" data-field="${field}">${list.map(([v, l]) => `<option value="${esc(v)}" ${String(val) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
     const time = (field) => `<input type="text" inputmode="numeric" maxlength="5" class="epa-time-input" data-action="admin-trk-sj-field" data-field="${field}" value="${esc(f[field])}" placeholder="HH:MM">`;
     const slots = type.slots || [];
@@ -51,14 +56,13 @@ export function renderStudioBar(d, emp, st) {
         ${sel('jobType', f.jobType, Object.entries(STUDIO_JOB_LABELS))}
         ${sel('timing', f.timing, Object.entries(TIMING_LABELS))}
         ${time('startTime')}<span>–</span>${time('endTime')}
-        <label><input type="checkbox" data-action="admin-trk-notify" ${st.notify ? 'checked' : ''}> שליחת וואטסאפ</label>
-        <button type="button" class="epa-btn primary" data-action="admin-trk-sj-save">שיבוץ</button>
+        <button type="button" class="epa-btn primary" data-action="admin-trk-sj-save">הוספה לרשימה</button>
         <button type="button" class="epa-btn" data-action="admin-trk-sj-cancel">ביטול</button>
     </div>`;
 }
 
 /** Drops the calendar cache so the board reloads with the change. */
-function staleCalendar(ce) {
+export function staleCalendar(ce) {
     if (ce._cal) ce._cal.cache.loaded = {};
 }
 
@@ -70,7 +74,6 @@ export function handleStudioClick(ce, action, target, st) {
             const f = { dateKey: target.dataset.date, typeId: target.dataset.type, session: 0, jobType: 'STUDIO', timing: 'BEFORE' };
             st.studio = Object.assign(f, timesFor(d, f));
             ce.render();
-            ce.querySelector('#trkSjBar')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
             return true;
         }
         case 'admin-trk-sj-cancel':
@@ -94,10 +97,14 @@ export function handleStudioClick(ce, action, target, st) {
                 startTime: f.startTime,
                 endTime: f.endTime,
             };
+            const id = [st.empId, f.dateKey, job.workshopTypeId, job.sessionStart, job.jobType, job.timing].join('|');
+            const item = {
+                id, employeeId: st.empId, dateKey: f.dateKey, job,
+                label: `${STUDIO_JOB_LABELS[job.jobType]} ${job.startTime}–${job.endTime}`,
+            };
+            st.studioDraft = st.studioDraft.filter(x => x.id !== id).concat(item);
             st.studio = null;
-            staleCalendar(ce);
-            ce._startBusy('משבץ לעבודת סטודיו…');
-            ce._dispatch('adminStudioAdd', { dateKey: f.dateKey, employeeId: st.empId, job, notify: st.notify });
+            ce.render();
             return true;
         }
         case 'admin-trk-sj-remove':

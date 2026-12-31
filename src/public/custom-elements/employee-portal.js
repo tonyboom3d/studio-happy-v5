@@ -45,6 +45,8 @@ const SILENT_ADMIN_REFRESH_TYPES = new Set([
     'adminRejectSubmission',
     'adminUpdateWorkType',
     'adminAssignBatch',
+    'adminStudioAdd',
+    'adminStudioRemove',
 ]);
 
 const ADMIN_REFRESH_TOAST = {
@@ -55,6 +57,8 @@ const ADMIN_REFRESH_TOAST = {
     adminApproveSubmission: 'המשמרת אושרה.',
     adminRejectSubmission: 'המשמרת נדחתה.',
     adminUpdateWorkType: 'סוג העבודה עודכן.',
+    adminStudioAdd: 'העובד/ת שובץ/ה לעבודת סטודיו.',
+    adminStudioRemove: 'עבודת הסטודיו הוסרה.',
 };
 
 const EP_STYLE = `
@@ -1327,6 +1331,7 @@ class EmployeePortal extends HTMLElement {
             if (result.type === 'adminSwapAssignment' && result.warning) {
                 toastMessage = `ההחלפה בוצעה. ${result.warning}`;
             }
+            if (result.type === 'adminStudioAdd' && result.warning) toastMessage += ` ${result.warning}`;
             this._pendingAdminToast = { message: toastMessage, kind: 'success' };
             clearTimeout(this._pendingAdminToastTimer);
             // Safety net: if admin-data never arrives (e.g. admin tab wasn't

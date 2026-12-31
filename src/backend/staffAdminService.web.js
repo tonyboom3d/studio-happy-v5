@@ -79,7 +79,8 @@ import { listPendingRequests, decideRequest, notifyVacationDecision } from 'back
 import { enqueueNotification, flushOutbox, PRIORITY } from 'backend/notificationOutbox.js';
 import { shapeBoardDays } from 'backend/scheduleDayShape.js';
 import { loadTrainingCatalog, trainingList, withTrainings, saveTrainings } from 'backend/staffTrainings.js';
-import { hasStudioJobs } from 'backend/studioJobs.js';
+import { hasStudioJobs, loadStudioJobs } from 'backend/studioJobs.js';
+import { ALL_CANDLES_SERVICE_IDS } from 'backend/workshopServiceIds.js';
 
 const PORTAL_URL = 'https://www.studiohappy.art/employee-portal';
 
@@ -307,6 +308,9 @@ export const getStaffAdminData = webMethod(Permissions.SiteMember, async (monthK
         };
     });
 
+    const [studioJobs, { serviceIdToTypeId }] = await Promise.all([loadStudioJobs(fromKey, toKey), loadWorkshopTypeMap()]);
+    const candlesTypeIds = new Set(ALL_CANDLES_SERVICE_IDS.map(sid => serviceIdToTypeId[sid]).filter(Boolean));
+
     // Day coverage for heatmap/list views.
     const days = shapeBoardDays(board, tuftingTypeIds);
 
@@ -385,7 +389,8 @@ export const getStaffAdminData = webMethod(Permissions.SiteMember, async (monthK
         availabilityRequests: availabilityRequests.map(r => ({
             ...r, employeeName: board.rolesById[r.employeeId]?.displayName || '—',
         })),
-        workshopTypes: Object.values(board.typesById),
+        workshopTypes: Object.values(board.typesById).map(t => ({ ...t, studioAfterMinutes: candlesTypeIds.has(t.id) ? 60 : 30 })),
+        studioJobs,
         workTypes: WORK_TYPES.map(value => ({ value, label: WORK_TYPE_LABELS[value] })),
         taskTypes: TASK_TYPES.map(value => ({ value, label: TASK_LABELS[value] })),
         roleTypes: ROLE_TYPES.map(rt => ({ value: rt, label: ROLE_TYPE_LABELS[rt] })),

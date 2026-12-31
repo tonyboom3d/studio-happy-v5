@@ -11,14 +11,18 @@ const BEFORE_MIN = 30;
 
 export const studioJobIcon = (job) => JOB_ICON[job.jobType] || '🧹';
 
-/** Default HH:MM range: 30 min before the session, or after it (length depends on the workshop). */
-function defaultTimes(cal, ev, timing) {
-    const s = ev.start ? ilParts(ev.start) : null;
+/** Default HH:MM range: 30 min before the session, or `afterMinutes` after it. */
+export function studioDefaultTimes(start, end, afterMinutes, timing) {
+    const s = start ? ilParts(start) : null;
     if (!s) return { startTime: '', endTime: '' };
     if (timing === 'BEFORE') return { startTime: minToHm(s.minutes - BEFORE_MIN), endTime: s.hm };
+    const endMin = end ? ilParts(end).minutes : s.minutes + 90;
+    return { startTime: minToHm(endMin), endTime: minToHm(endMin + (afterMinutes || 30)) };
+}
+
+function defaultTimes(cal, ev, timing) {
     const type = cal.cache.workshopTypes.find(t => t.id === ev.typeId);
-    const end = ev.end ? ilParts(ev.end).minutes : s.minutes + 90;
-    return { startTime: minToHm(end), endTime: minToHm(end + (type?.studioAfterMinutes || 30)) };
+    return studioDefaultTimes(ev.start, ev.end, type?.studioAfterMinutes, timing);
 }
 
 function newForm(cal, ev) {

@@ -4,6 +4,7 @@
  */
 import { colorForType } from '../../schedule-calendar/calendarColors.js';
 import { slotLabel, ownRows, typeRanges, workshopFit } from './trackerSlots.js';
+import { studioStaffLine, renderStudioChips, renderStudioAddButton, renderStudioBar } from './trackerStudio.js';
 
 const DOW = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
 const SUB_CLASS = { SUBMITTED: 'sub', STANDBY: 'stby', SCHEDULED: 'sch', REJECTED: 'rej' };
@@ -133,10 +134,12 @@ function renderWorkshop(ce, d, emp, dateKey, ws, { locked }) {
     const fitText = { fit: 'מתאים להגשה', part: 'מתאים חלקית להגשה' }[fit] || '';
     const title = [ws.name, ws.times.join(', '), `${ws.people} נרשמו`, staff.length ? `צוות: ${staff.join(', ')}` : 'ללא צוות', skilled ? '' : 'ללא הכשרה',
         fitText ? `${fitText} (${slotLabel(ws.sub)} ${ws.sub.startTime}–${ws.sub.endTime})` : ''].filter(Boolean).join('\n');
+    const studio = studioStaffLine(d, dateKey, ws.typeId);
     return `<label class="${cls}" style="--c:${col}" title="${esc(title)}">
         <span class="trk-ws-top">${control}<span class="nm">${esc(ws.name)}</span><span class="pp">${ws.people}</span></span>
         <span class="trk-ws-staff ${staff.length ? '' : 'none'}">${ws.times[0] ? `${esc(ws.times[0])} · ` : ''}${staff.length ? esc(staff.join(', ')) : 'ללא צוות'}</span>
-    </label>`;
+        ${studio ? `<span class="trk-ws-staff">${esc(studio)}</span>` : ''}
+    </label>${d.permissions?.manageScheduling && !locked ? renderStudioAddButton(dateKey, ws.typeId) : ''}`;
 }
 
 const CHECK_SVG = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -170,6 +173,7 @@ function renderDay(ce, d, emp, dateKey, ctx) {
         <div class="trk-dh"><span class="n">${Number(dateKey.slice(8))}</span><span class="w">יום ${DOW[dow]}</span>${tags}</div>
         ${subs.map(s => renderSubChip(s, showSlot)).join('')}
         ${mode === 'notSubmitted' && !past && !closed && !vacApproved ? '<div class="trk-nosub">לא הוגש</div>' : ''}
+        ${renderStudioChips(d, emp, dateKey, !!d.permissions?.manageScheduling)}
         ${workshops.map(ws => renderWorkshop(ce, d, emp, dateKey, ws, { locked })).join('')}
     </div>`;
 }
@@ -233,6 +237,7 @@ function renderPanel(ce, d, t, emp) {
             ${blanks}${keys.map(k => renderDay(ce, d, emp, k, ctx)).join('')}
         </div>
         ${canAssign ? renderAssignBar(ce, d) : ''}
+        ${canAssign ? renderStudioBar(d, emp, st) : ''}
     </div>`;
 }
 
@@ -254,6 +259,7 @@ function renderRow(ce, d, t, emp, open) {
 export function renderTracker(ce, d, parts) {
     const st = trkState(ce);
     for (const k of st.sel) if (!k.startsWith(d.monthKey)) st.sel.delete(k);
+    if (st.studio && !st.studio.dateKey.startsWith(d.monthKey)) st.studio = null;
     const tracker = d.tracker || [];
     const byId = Object.fromEntries((d.employees || []).map(e => [e.id, e]));
     const met = tracker.filter(t => t.met).length;

@@ -1,4 +1,5 @@
 import { trkState, renderAssignBar, fitKeys, selectionItems } from './trackerView.js';
+import { handleStudioClick, handleStudioChange } from './trackerStudio.js';
 
 /** Repaints only the selection bar (checkbox state is already live in the DOM). */
 function paintBar(ce) {
@@ -11,10 +12,11 @@ export function handleTrackerClick(ce, action, target) {
     if (!action.startsWith('admin-trk-')) return false;
     const st = trkState(ce);
     const d = ce._adminData;
+    if (action.startsWith('admin-trk-sj-')) return handleStudioClick(ce, action, target, st);
     switch (action) {
         case 'admin-trk-emp': {
             const id = target.dataset.emp;
-            if (st.empId !== id) { st.sel.clear(); st.confirm = false; }
+            if (st.empId !== id) { st.sel.clear(); st.confirm = false; st.studio = null; }
             st.empId = st.empId === id ? null : id;
             ce.render();
             return true;
@@ -79,6 +81,7 @@ export function handleTrackerChange(ce, input) {
     const action = input?.dataset?.action;
     if (!action?.startsWith('admin-trk-')) return false;
     const st = trkState(ce);
+    if (action === 'admin-trk-sj-field') return handleStudioChange(ce, input, st);
     if (action === 'admin-trk-ws') {
         const key = input.dataset.key;
         if (input.checked) st.sel.add(key); else st.sel.delete(key);

@@ -847,6 +847,17 @@ async function handlePortalAction(portalEl, detail) {
             break;
         }
 
+        case 'adminStudioAdd':
+        case 'adminStudioRemove': {
+            const result = type === 'adminStudioAdd'
+                ? await addStudioJob(payload?.dateKey, payload?.employeeId, payload?.job, { notify: payload?.notify !== false })
+                : await removeStudioJob(payload?.jobId, { notify: payload?.notify !== false });
+            pushActionResult(portalEl, { type, ...result });
+            refreshPortal = false;
+            refreshAdmin = true;
+            break;
+        }
+
         case 'adminTeamTimeLoad':
             refreshPortal = false;
             refreshAdmin = false;

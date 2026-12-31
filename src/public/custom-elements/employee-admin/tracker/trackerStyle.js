@@ -86,6 +86,13 @@ export const TRACKER_STYLE = `
 .trk-ok { color: #16a34a; font-weight: 700; }
 .trk-bar { position: sticky; bottom: 8px; z-index: 5; margin-top: 10px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: #0f172a; color: #fff; border-radius: 12px; padding: 10px 14px; box-shadow: 0 10px 24px rgba(15,23,42,.22); font-size: 12.5px; }
 .trk-bar[hidden] { display: none; }
+.trk-sj-add { border: 1px dashed #cbd5e1; background: none; border-radius: 6px; font-size: 10px; color: #475569; cursor: pointer; padding: 1px 4px; font-family: inherit; }
+.trk-sj-add:hover { border-color: #3b82f6; color: #1d4ed8; }
+.trk-sj-chip { display: flex; align-items: center; gap: 3px; background: #fef3c7; color: #92400e; border-radius: 6px; padding: 1px 4px; font-size: 10px; min-width: 0; }
+.trk-sj-chip span { flex: 1; min-width: 0; }
+.trk-sj-chip button { border: 0; background: none; color: inherit; cursor: pointer; padding: 0 2px; font-size: 10px; }
+.trk-sj-bar .trk-sj-in, .trk-sj-bar .epa-time-input { background: #fff; color: #0f172a; border: 0; border-radius: 8px; padding: 5px 8px; font-family: inherit; }
+.trk-sj-bar .epa-time-input { width: 64px; text-align: center; }
 .trk-bar .sp { flex: 1; }
 .trk-bar label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
 .trk-bar .epa-btn { border-color: transparent; }

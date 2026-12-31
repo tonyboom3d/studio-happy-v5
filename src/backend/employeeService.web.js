@@ -60,6 +60,7 @@ import { loadVacationsForEmployee, loadVacationHistoryForEmployee, requestEmploy
 import { insertAvailabilityShifts } from 'backend/availabilityInsert.js';
 import { loadEmployeeRequests, createRequest, closeRejectedRequests, REQUEST_STATUS } from 'backend/availabilityRequests.js';
 import { loadAddonsCatalog } from 'backend/quoteCore.js';
+import { loadStudioJobsForEmployee } from 'backend/studioJobs.js';
 import { effectiveDuties, dutiesEmoji, namedDuties } from 'public/custom-elements/quote-duties/staffDuties.js';
 
 const SA = { suppressAuth: true };
@@ -156,6 +157,7 @@ function mapSubmission(item) {
         // instant-auto-approve flag locks a row regardless of this window.
         editableUntil: item.status === SUBMISSION_STATUS.SUBMITTED && editableUntil ? editableUntil.toISOString() : null,
         autoApproved: !!item.autoApproved,
+        studioOnly: !!item.studioOnly,
     };
 }
 
@@ -561,13 +563,14 @@ export const getMyPortalData = webMethod(Permissions.Anyone, async () => {
         throw new Error('ACCESS_DENIED: Employee profile is inactive.');
     }
 
-    const [rawSubmissions, changeRequests, mySwapRequests, vacations, myVacations, requests] = await Promise.all([
+    const [rawSubmissions, changeRequests, mySwapRequests, vacations, myVacations, requests, studioJobs] = await Promise.all([
         loadMySubmissions(roleRow._id, now),
         loadMyChangeRequests(roleRow._id),
         loadMySwapRequests(roleRow._id),
         loadVacationsForEmployee(roleRow._id),
         loadVacationHistoryForEmployee(roleRow._id),
         loadEmployeeRequests(roleRow._id),
+        loadStudioJobsForEmployee(roleRow._id, `${now.getUTCFullYear() - 1}-01-01`),
     ]);
     const submissions = rawSubmissions.map(mapSubmission);
     const scheduled = submissions.filter(s => s.status === SUBMISSION_STATUS.SCHEDULED);
@@ -716,6 +719,7 @@ export const getMyPortalData = webMethod(Permissions.Anyone, async () => {
         upcomingWindows: buildUpcomingWindows(roleRow, settings, submissions, now, vacations),
         submissions,
         scheduledWorkshops,
+        studioJobs,
         changeRequests,
         mySwapRequests,
         myVacations,

@@ -10,6 +10,7 @@ import {
 import { renderCalendarBody, esc } from './calendarViews.js';
 import { renderDrawer, groupsKey } from './calendarDrawer.js';
 import { renderQuotePopup, QUOTE_POPUP_CARDS } from './calendarQuotePopup.js';
+import { handleStudioJobClick, handleStudioJobChange } from './calendarStudioJobs.js';
 import { createInitialAddCustomerState, syncAddCustomerInputs, renderContactListInner } from './calendarAddCustomer.js';
 
 function updateContactList(ce) {
@@ -514,6 +515,7 @@ export function handleCalendarClick(ce, action, target) {
     if (!action.startsWith('cal-')) return false;
     const cal = calState(ce);
     const ds = target.dataset;
+    if (action.startsWith('cal-sj-')) return handleStudioJobClick(ce, cal, action, ds, { currentEvent, runOp, toast, paintDrawer });
     switch (action) {
         case 'cal-today': navigate(ce, c => { c.anchor = todayKeyIL(); }); return true;
         case 'cal-prev': navigate(ce, c => { c.anchor = shiftAnchor(c.view, c.anchor, -1); }); return true;
@@ -603,6 +605,7 @@ export function handleCalendarClick(ce, action, target) {
         }
         case 'cal-close-drawer':
             cal.quoteDraft = null;
+            cal.studioForm = null;
             cal.drawer = null;
             cal.drawerX = 0;
             cal.addCustomer = null;
@@ -1025,6 +1028,7 @@ export function handleCalendarChange(ce, input) {
     const action = input?.dataset?.action;
     if (!action?.startsWith('cal-')) return false;
     const cal = calState(ce);
+    if (action === 'cal-sj-field') return handleStudioJobChange(ce, cal, input, { currentEvent, paintDrawer });
     if (action === 'cal-filter-opt') {
         const key = input.dataset.key;
         const list = cal.filters[key] || [];

@@ -10,6 +10,8 @@ import { buildBoard, loadSettings, loadWorkshopTypeMap, publishSchedulingUpdate 
 import { loadVacationsOverlappingRange, VACATION_STATUS } from 'backend/vacations.js';
 import { TUFTING_SERVICE_IDS } from 'backend/sketchEditingPolicy.js';
 import { shapeBoardDays } from 'backend/scheduleDayShape.js';
+import { loadStudioJobs } from 'backend/studioJobs.js';
+import { ALL_CANDLES_SERVICE_IDS } from 'backend/workshopServiceIds.js';
 import { listScheduleQuoteEvents } from 'backend/quoteScheduleEvents.js';
 import { diffQuote } from 'backend/quoteDiff.js';
 import { writeQuoteLog } from 'backend/quoteLog.js';
@@ -40,7 +42,7 @@ export const getScheduleRange = webMethod(Permissions.SiteMember, async (fromKey
     }
     if (daysBetween(fromKey, toKey) > MAX_RANGE_DAYS) throw new Error('BAD_REQUEST: טווח תאריכים ארוך מדי.');
 
-    const [board, settings, subsRaw, vacationsRaw, typeMap, privateEvents] = await Promise.all([
+    const [board, settings, subsRaw, vacationsRaw, typeMap, privateEvents, studioJobs] = await Promise.all([
         buildBoard(fromKey, toKey),
         loadSettings(),
         wixData.query('AvailabilitySubmissions')
@@ -51,8 +53,10 @@ export const getScheduleRange = webMethod(Permissions.SiteMember, async (fromKey
         loadVacationsOverlappingRange(fromKey, toKey),
         loadWorkshopTypeMap(),
         listScheduleQuoteEvents(fromKey, toKey),
+        loadStudioJobs(fromKey, toKey),
     ]);
 
+    const candlesTypeIds = new Set(ALL_CANDLES_SERVICE_IDS.map(sid => typeMap.serviceIdToTypeId[sid]).filter(Boolean));
     const tuftingTypeIds = new Set(Object.values(TUFTING_SERVICE_IDS).map(sid => typeMap.serviceIdToTypeId[sid]).filter(Boolean));
     const days = shapeBoardDays(board, tuftingTypeIds);
 
@@ -99,7 +103,8 @@ export const getScheduleRange = webMethod(Permissions.SiteMember, async (fromKey
             manageScheduling: true,
             manageRules: getRolePermissionValue(role, 'manageRules'),
         },
-        workshopTypes: Object.values(board.typesById),
+        workshopTypes: Object.values(board.typesById).map(t => ({ ...t, studioAfterMinutes: candlesTypeIds.has(t.id) ? 60 : 30 })),
+        studioJobs,
         employees,
         days,
         privateEvents,

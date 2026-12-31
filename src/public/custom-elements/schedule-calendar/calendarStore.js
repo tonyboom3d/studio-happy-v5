@@ -17,7 +17,8 @@ export function calState(ce) {
             filters: { workshopIds: [], employeeIds: [], staff: '', people: '', showUnattached: false, showVacations: false, kind: '' },
             openGroups: {},
             msOpen: null,
-            cache: { days: {}, subsByDate: {}, loaded: {}, employees: [], workshopTypes: [], vacations: [], privateEvents: [], settings: EMPTY_SETTINGS(), permissions: {}, ready: false },
+            cache: { days: {}, subsByDate: {}, loaded: {}, employees: [], workshopTypes: [], vacations: [], privateEvents: [], studioJobs: [], settings: EMPTY_SETTINGS(), permissions: {}, ready: false },
+            studioForm: null,        // { eventId, employeeId, jobType, timing, startTime, endTime }
             loadingKey: null,
             drawer: null,            // { kind: 'session', dateKey, typeId, start, from? } | { kind: 'day', dateKey, from? }
             drawerX: 0,              // horizontal drag offset (px)
@@ -63,6 +64,7 @@ export function mergeRange(cal, data) {
         c.privateEvents = (c.privateEvents || []).filter((e) => !(e.dateKey >= fromKey && e.dateKey <= toKey)).concat(data.privateEvents);
     }
     if (data.permissions) c.permissions = data.permissions;
+    if (data.studioJobs) c.studioJobs = (c.studioJobs || []).filter(j => !inR(j.dateKey)).concat(data.studioJobs);
 
     const s = data.settings || {};
     const st = c.settings;
@@ -104,6 +106,18 @@ export function empById(cal) {
 
 export function subFor(cal, dateKey, employeeId) {
     return (cal.cache.subsByDate[dateKey] || []).find(s => s.employeeId === employeeId) || null;
+}
+
+/** Studio jobs (עבודות סטודיו) attached to one workshop session. */
+export function studioJobsForEvent(cal, ev) {
+    if (ev.quote) return [];
+    const key = ev.start ? new Date(ev.start).getTime() : null;
+    return (cal.cache.studioJobs || []).filter(j => j.dateKey === ev.dateKey && j.workshopTypeId === ev.typeId
+        && (!j.sessionStart || key === null || new Date(j.sessionStart).getTime() === key));
+}
+
+export function studioJobsOnDate(cal, dateKey) {
+    return (cal.cache.studioJobs || []).filter(j => j.dateKey === dateKey);
 }
 
 export function onVacation(cal, employeeId, dateKey) {
@@ -364,6 +378,14 @@ export function applyOp(cal, op) {
             applyRemove(cal, dk, p.workshopTypeId, p.fromEmployeeId, 'restore', p.sessionStart);
             applyAssign(cal, dk, [p.workshopTypeId], p.toEmployeeId, p.workType, op.id, p.sessionStart);
             break;
+        case 'studioAdd': {
+            const tmpId = `tmp-${op.id}`;
+            cal.cache.studioJobs = (cal.cache.studioJobs || []).filter(j => j.id !== tmpId).concat({ ...p.job, id: tmpId, dateKey: dk, employeeId: p.employeeId });
+            break;
+        }
+        case 'studioRemove':
+            cal.cache.studioJobs = (cal.cache.studioJobs || []).filter(j => j.id !== p.jobId);
+            break;
         case 'hours': {
             const sub = (cal.cache.subsByDate[dk] || []).find(s => s.id === p.submissionId);
             if (sub) { sub.startTime = p.startTime; sub.endTime = p.endTime; }
@@ -400,7 +422,7 @@ export function beginOp(cal, kind, dateKey, payload) {
     const c = cal.cache;
     const op = {
         id, kind, dateKey, payload,
-        snapshot: { day: clone(c.days[dateKey]), subs: clone(c.subsByDate[dateKey]), settings: clone(c.settings), privateEvents: clone(c.privateEvents) },
+        snapshot: { day: clone(c.days[dateKey]), subs: clone(c.subsByDate[dateKey]), settings: clone(c.settings), privateEvents: clone(c.privateEvents), studioJobs: clone(c.studioJobs) },
     };
     cal.ops[id] = op;
     applyOp(cal, op);
@@ -422,6 +444,7 @@ export function rollbackOp(cal, opId) {
     if (op.snapshot.subs !== undefined) c.subsByDate[op.dateKey] = op.snapshot.subs;
     c.settings = op.snapshot.settings;
     if (op.snapshot.privateEvents !== undefined) c.privateEvents = op.snapshot.privateEvents;
+    if (op.snapshot.studioJobs !== undefined) c.studioJobs = op.snapshot.studioJobs;
     for (const other of Object.values(cal.ops)) applyOp(cal, other);
     return op;
 }

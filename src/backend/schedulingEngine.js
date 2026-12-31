@@ -848,6 +848,7 @@ export async function runScheduling(fromKey, toKey, { batchNotify = false } = {}
             const candidates = submissions
                 .filter(s => toDateKey(s.date) === dateKey
                     && s.status !== SUBMISSION_STATUS.STANDBY
+                    && !s.studioOnly
                     && (board.skillsByRoleId[s.employeeId] || []).includes(t.typeId)
                     && !t.assignedEmployeeIds.includes(s.employeeId))
                 .sort((a, b) => {
@@ -959,7 +960,7 @@ export async function runSchedulingForEmployees(fromKey, toKey, employeeIds) {
             const daySubs = submissions.filter(s => idSet.has(s.employeeId) && toDateKey(s.date) === dateKey);
             for (const sub of daySubs) {
                 const rep = reportByEmployee[sub.employeeId];
-                if (!rep) continue;
+                if (!rep || sub.studioOnly) continue;
                 const hasSkill = (board.skillsByRoleId[sub.employeeId] || []).includes(t.typeId);
                 if (!hasSkill) continue;
 

@@ -102,6 +102,7 @@ import {
     approveRescheduleRequest,
     rejectRescheduleRequest,
 } from 'backend/rescheduleService.web.js';
+import { addStudioJob, removeStudioJob } from 'backend/studioJobsService.web.js';
 import { getScheduleRange, adminUpdateShiftHours, scheduleAssignQuoteStaff, scheduleSaveQuoteNotes, scheduleSetQuoteDuty } from 'backend/scheduleCalendarService.web.js';
 import {
     getManualSessionPricing,
@@ -432,6 +433,10 @@ async function handleCalendarAction(portalEl, type, payload) {
                 sessionStart: p.sessionStart,
                 submissionId: p.submissionId,
             }));
+        case 'calendarStudioAdd':
+            return runCalendarMutation(portalEl, type, p, () => addStudioJob(p.dateKey, p.employeeId, p.job, { notify: p.notify !== false }));
+        case 'calendarStudioRemove':
+            return runCalendarMutation(portalEl, type, p, () => removeStudioJob(p.jobId, { notify: p.notify !== false }));
         case 'calendarUpdateHours':
             return runCalendarMutation(portalEl, type, p, () => adminUpdateShiftHours(p.submissionId, p.startTime, p.endTime));
         case 'calendarQuoteAssign':

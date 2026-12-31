@@ -3,7 +3,7 @@ import {
     HOUR_PX, DOW_LONG, DOW_SHORT, MONTHS, pad2, parseKey, rangeKeys, visibleRange, monthGrid,
     rangeTitle, hourBounds, layoutOverlaps, ilParts, todayKeyIL, dowOf,
 } from './calendarLayout.js';
-import { calState, buildEvents, empById, eventCapacity, coverageIssue, pendingCount, isRangeLoaded, vacationsOnDate } from './calendarStore.js';
+import { calState, buildEvents, empById, eventCapacity, coverageIssue, pendingCount, isRangeLoaded, vacationsOnDate, studioJobsForEvent } from './calendarStore.js';
 import { colorForType, colorForEvent, eventStripeStyle } from './calendarColors.js';
 import { dutiesEmoji, staffEmoji } from '../quote-duties/staffDuties.js';
 
@@ -199,6 +199,8 @@ function renderEventBlock(cal, ev, startHour, byId) {
     const cols = ev.cols || 1;
     const cap = eventCapacity(ev);
     const names = staffNames(ev, byId);
+    const jobNames = studioJobsForEvent(cal, ev)
+        .map(j => `${j.jobType === 'WOOL' ? '🧶' : '🧹'} ${byId[j.employeeId]?.displayName || ''}`.trim());
     const st = eventStaffState(cal, ev);
     const d = cal.drawer;
     const sel = d?.kind === 'session' && d.dateKey === ev.dateKey && d.typeId === ev.typeId && (d.start || '') === (ev.start || '');
@@ -210,6 +212,7 @@ function renderEventBlock(cal, ev, startHour, byId) {
         ${quoteWorkshop(ev) ? `<span class="sc-ev-line"><b>${esc(quoteWorkshop(ev))}</b></span>` : ''}
         <span class="sc-ev-line">${cap.total != null ? `${cap.booked}/${cap.total} משתתפים` : `${cap.booked} משתתפים`}</span>
         <span class="sc-ev-line">${names.length ? `עם ${esc(names.join(', '))}` : '<b>ללא צוות</b>'}${ev.required ? ` · ${st.assigned}/${ev.required}` : ''}</span>
+        ${jobNames.length ? `<span class="sc-ev-line">${esc(jobNames.join(', '))}</span>` : ''}
         <span class="sc-ev-line" style="opacity:.75">${esc(time)}</span>`;
     if (!ev.quote) {
         return `<button type="button" class="sc-ev ${sel ? 'sel' : ''}" data-action="cal-open-event" ${open} style="${box}" title="${esc(`${chipName(ev)} · ${time}`)}">${body}</button>`;

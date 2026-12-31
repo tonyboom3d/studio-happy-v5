@@ -1,6 +1,7 @@
 /** Side drawers: workshop session (participants + staff) and day panel (staff + day settings). */
 import { fmtDayLong, ilParts, hmToMin } from './calendarLayout.js';
 import { calState, findEvent, empById, subFor, onVacation, vacationsOnDate, eventCapacity, coverageIssue, buildEvents } from './calendarStore.js';
+import { renderStudioJobs, renderDayStudioJobs } from './calendarStudioJobs.js';
 import { colorForType } from './calendarColors.js';
 import { esc, initials, dayFlags, eventStaffState } from './calendarViews.js';
 import { renderAddCustomerPanel } from './calendarAddCustomer.js';
@@ -278,7 +279,8 @@ function renderStaff(cal, ev) {
     const multiSession = (ev.type?.slots || []).length > 1;
     return `${multiSession ? '<div class="sc-note">השיבוץ חל על מפגש זה בלבד — שאר המפגשים באותו יום לא מושפעים.</div>' : ''}
         ${rows || '<div class="sc-empty">אין עובדים משובצים</div>'}
-        ${cal.picker ? renderPicker(cal, ev) : `<div><button type="button" class="sc-btn primary" data-action="cal-picker-open">+ הוספת עובד/ת</button></div>`}`;
+        ${cal.picker ? renderPicker(cal, ev) : `<div><button type="button" class="sc-btn primary" data-action="cal-picker-open">+ הוספת עובד/ת</button></div>`}
+        ${renderStudioJobs(cal, ev)}`;
 }
 
 /** Staff section for a quote/private-event drawer — same add/remove actions as a regular session, no hours/swap (no shift record to edit). */
@@ -511,6 +513,7 @@ function renderDayDrawer(cal) {
             ${dayVacs.length ? `<div class="sc-section"><h4>🌴 חופשות ביום זה (${dayVacs.length})</h4>${vacRows}</div>` : ''}
             <div class="sc-section"><h4>סדנאות ביום זה (${events.length})</h4>${evRows || '<div class="sc-empty">אין סדנאות ביום זה</div>'}</div>
             <div class="sc-section"><h4>עובדים ביום זה (${subs.length})</h4>${staffRows || '<div class="sc-empty">אין הגשות או שיבוצים ליום זה</div>'}</div>
+            ${renderDayStudioJobs(cal, dateKey)}
             <div class="sc-section"><h4>שיבוץ ללא סדנה (פתיחה / קיפול)</h4>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center" class="sc-field">
                     <select id="scDayAssignEmp">${empOptions}</select>

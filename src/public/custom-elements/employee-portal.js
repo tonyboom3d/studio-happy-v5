@@ -2978,6 +2978,9 @@ class EmployeePortal extends HTMLElement {
         const workTypeChip = workTypeLabel
             ? `<span class="ep-worktype ep-tip-trigger" data-tip="סוג העבודה שהוגדר לך">${escapeHtml(workTypeLabel)}</span>`
             : '';
+        const studioChips = (s.status === 'SCHEDULED' || s.status === 'STANDBY')
+            ? this._studioJobsOn(s.date).map(j => `<span class="ep-worktype">${j.jobType === 'WOOL' ? '🧶' : '🧹'} ${escapeHtml(j.jobLabel)} ${escapeHtml(j.startTime)}–${escapeHtml(j.endTime)}</span>`).join('')
+            : '';
         const lockBadge = s.autoApproved && (s.status === 'SCHEDULED' || s.status === 'STANDBY')
             ? `<span class="ep-lock-badge ep-tip-trigger" data-tip="אושר אוטומטית מול הזמנת לקוח — נעול לשינוי ישיר">🔒 אושר אוטומטית</span>`
             : '';
@@ -3004,7 +3007,8 @@ class EmployeePortal extends HTMLElement {
                 </div>
                 <div class="ep-b-chips">
                     ${metaIcon}
-                    ${workTypeChip}
+                    ${s.studioOnly ? '' : workTypeChip}
+                    ${studioChips}
                     ${lockBadge}
                     <span class="ep-status ${escapeHtml(s.status)} ep-tip-trigger" data-tip="${escapeHtml(STATUS_HINTS[s.status] || '')}">${STATUS_LABELS[s.status] || s.status}</span>
                     ${pendingChip}
@@ -3227,16 +3231,34 @@ class EmployeePortal extends HTMLElement {
             </div>`;
     }
 
+    _studioJobsOn(dateKey) {
+        return (this._data.studioJobs || [])
+            .filter(j => j.dateKey === dateKey)
+            .sort((a, b) => String(a.startTime).localeCompare(String(b.startTime)));
+    }
+
+    _renderStudioJobCards(jobs) {
+        return jobs.map(j => `<div class="ep-board-item">
+            <div class="ep-b-text">
+                <span class="ep-b-date">${j.jobType === 'WOOL' ? '🧶' : '🧹'} ${escapeHtml(j.jobLabel)}</span>
+                <span class="ep-b-sep">·</span>
+                <span class="ep-b-time">${escapeHtml(j.timingLabel)}${j.workshopName ? ` (${escapeHtml(workshopLabel(j.workshopName))})` : ''} · ${escapeHtml(j.startTime)}–${escapeHtml(j.endTime)}</span>
+            </div>
+        </div>`).join('');
+    }
+
     _renderDayWorkshopsModal() {
         const dateKey = this._selectedShiftDate;
         const workshops = (this._data.scheduledWorkshops || []).filter(w => w.date === dateKey);
+        const studioJobs = this._studioJobsOn(dateKey);
         return `<div class="epa-modal-backdrop">
             <div class="epa-modal" role="dialog" aria-modal="true" aria-label="סדנאות ביום">
                 <div class="epa-modal-head">
                     <h2>סדנאות ביום ${escapeHtml(formatDateHe(dateKey))}</h2>
                     <button class="epa-modal-close" data-action="dismiss-day-workshops" aria-label="סגירה">×</button>
                 </div>
-                ${this._renderWorkshopCards(workshops, dateKey)}
+                ${this._renderStudioJobCards(studioJobs)}
+                ${workshops.length || !studioJobs.length ? this._renderWorkshopCards(workshops, dateKey) : ''}
                 <div class="epa-inline" style="margin-top:12px">
                     <button class="epa-btn" data-action="dismiss-day-workshops">סגירה</button>
                 </div>

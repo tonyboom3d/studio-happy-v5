@@ -267,7 +267,7 @@ export function renderTracker(ce, d, parts) {
         const open = st.empId === t.employeeId && !!emp;
         return `${renderRow(ce, d, t, emp, open)}${open ? renderPanel(ce, d, t, emp) : ''}`;
     }).join('');
-    return `<div class="epa-page-head"><div><h2>מעקב הגשות</h2></div>${parts.monthControls}</div>
+    return `<div class="epa-page-head trk-head"><div><h2>מעקב הגשות</h2></div>${parts.monthControls}<div></div></div>
         <div class="trk">
             <div class="trk-stats">
                 <div class="trk-stat"><b>${met}/${tracker.length}</b><span>עמדו ביעד</span></div>

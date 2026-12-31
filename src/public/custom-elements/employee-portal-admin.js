@@ -14,6 +14,17 @@ import { NEW_EMP_STYLE, renderNewEmployeeForm, captureNewEmployeeDraft, handleNe
 export const ADMIN_STYLE = `
 .epa-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
 .epa-toolbar .epa-month { font-weight: 700; font-size: 15px; min-width: 120px; text-align: center; }
+.epa-page-head.trk-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }
+.epa-page-head.trk-head h2 { justify-self: start; }
+.epa-month-bar { display: inline-flex; align-items: center; justify-content: center; gap: 8px; background: #eff6ff; border: 1px solid #93c5fd; border-radius: 999px; padding: 5px 8px; box-shadow: 0 1px 0 rgba(37,99,235,.08); }
+.epa-month-bar .epa-month { font-weight: 800; font-size: 18px; min-width: 148px; text-align: center; color: #1e3a8a; letter-spacing: .01em; }
+.epa-month-bar button { border: 1px solid #bfdbfe; background: #fff; color: #1d4ed8; border-radius: 999px; width: 32px; height: 32px; cursor: pointer; font-size: 16px; line-height: 1; }
+.epa-month-bar button:hover { background: #dbeafe; }
+@media (max-width: 700px) {
+  .epa-page-head.trk-head { grid-template-columns: 1fr; justify-items: center; gap: 8px; }
+  .epa-page-head.trk-head h2 { justify-self: center; }
+  .epa-month-bar .epa-month { font-size: 16px; min-width: 128px; }
+}
 .epa-btn { border: 1px solid #e5e7eb; background: #fff; border-radius: 9px; padding: 7px 13px; font-size: 12.5px; cursor: pointer; font-family: inherit; }
 .epa-btn:hover { border-color: #60a5fa; }
 .epa-btn.primary { background: #2563eb; border-color: #2563eb; color: #fff; font-weight: 700; }
@@ -1282,12 +1293,10 @@ function renderOpenOffers(ce, d) {
 }
 
 function renderMonthControls(d) {
-    return `<div class="epa-toolbar" style="margin:0">
-        <div class="ep-cal-nav">
-            <button data-action="admin-month-next" title="חודש הבא">&#8249;</button>
-            <button data-action="admin-month-prev" title="חודש קודם">&#8250;</button>
-        </div>
+    return `<div class="epa-month-bar" role="group" aria-label="חודש נוכחי">
+        <button type="button" data-action="admin-month-next" title="חודש הבא" aria-label="חודש הבא">&#8249;</button>
         <div class="epa-month">${monthTitle(d.monthKey)}</div>
+        <button type="button" data-action="admin-month-prev" title="חודש קודם" aria-label="חודש קודם">&#8250;</button>
     </div>`;
 }
 
@@ -1468,12 +1477,12 @@ function renderTeamTimePage(ce, d) {
     const month = ce._teamTimeMonth;
     const t = ce._teamTimeData;
     const head = `<div class="epa-page-head"><div><h2>שעות צוות</h2><p>מעקב ועריכת שעות עבודה לפי עובד/ת</p></div></div>`;
-    const monthControls = `<div class="epa-toolbar" style="margin:0">
-        <div class="ep-cal-nav">
-            <button data-action="admin-teamtime-month-next" title="חודש הבא">&#8249;</button>
-            <button data-action="admin-teamtime-month-prev" title="חודש קודם">&#8250;</button>
+    const monthControls = `<div class="epa-toolbar" style="margin:0; justify-content:center">
+        <div class="epa-month-bar" role="group" aria-label="חודש נוכחי">
+            <button type="button" data-action="admin-teamtime-month-next" title="חודש הבא" aria-label="חודש הבא">&#8249;</button>
+            <div class="epa-month">${monthTitle(month)}</div>
+            <button type="button" data-action="admin-teamtime-month-prev" title="חודש קודם" aria-label="חודש קודם">&#8250;</button>
         </div>
-        <div class="epa-month">${monthTitle(month)}</div>
         ${t ? `<button class="epa-btn primary" data-action="admin-teamtime-add">רישום חדש +</button>
         <button class="epa-btn" data-action="admin-teamtime-export">ייצוא CSV</button>` : ''}
     </div>`;

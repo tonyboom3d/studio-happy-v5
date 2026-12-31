@@ -79,6 +79,7 @@ import { listPendingRequests, decideRequest, notifyVacationDecision } from 'back
 import { enqueueNotification, flushOutbox, PRIORITY } from 'backend/notificationOutbox.js';
 import { shapeBoardDays } from 'backend/scheduleDayShape.js';
 import { loadTrainingCatalog, trainingList, withTrainings, saveTrainings } from 'backend/staffTrainings.js';
+import { hasStudioJobs } from 'backend/studioJobs.js';
 
 const PORTAL_URL = 'https://www.studiohappy.art/employee-portal';
 
@@ -1490,6 +1491,7 @@ async function _manualAssignCore(role, dateKey, workshopTypeIds, employeeId, wor
     if (submission && opts.shiftNote === undefined) shiftNote = String(submission.shiftNote || '').trim();
     const needsUpdate = submission && (
         submission.status !== SUBMISSION_STATUS.SCHEDULED ||
+        submission.studioOnly ||
         normalizeWorkType(submission.workType) !== normalizedWorkType ||
         normalizeTaskType(submission.taskType) !== taskType ||
         (submission.shiftNote || '') !== shiftNote
@@ -1500,6 +1502,7 @@ async function _manualAssignCore(role, dateKey, workshopTypeIds, employeeId, wor
                 ...submission,
                 status: SUBMISSION_STATUS.SCHEDULED,
                 managerOverride: true,
+                studioOnly: false,
                 workType: normalizedWorkType,
                 taskType,
                 shiftNote,
@@ -1639,6 +1642,7 @@ async function _cancelAssignmentCore(role, dateKey, workshopTypeId, employeeId, 
             .find(SA)
             .catch(() => ({ items: [] }));
         if (stillAssigned.items?.length) continue;
+        if (await hasStudioJobs(employeeId, dateKey)) continue; // studio job keeps the day shift
 
         if (mode === 'delete') {
             await wixData.remove('AvailabilitySubmissions', subId, SA);
@@ -1653,7 +1657,7 @@ async function _cancelAssignmentCore(role, dateKey, workshopTypeId, employeeId, 
 
     // Schedule-change notification (Module D) — queued only; caller flushes.
     const target = await wixData.get('Dashboard_Roles', employeeId, SA).catch(() => null);
-    if (notify && target?.phone) {
+    if (notify && target?.phone && !(await hasStudioJobs(employeeId, dateKey))) {
         const [y, m, d] = dateKey.split('-').map(Number);
         const dow = new Intl.DateTimeFormat('he-IL', { weekday: 'long' }).format(new Date(Date.UTC(y, m - 1, d)));
         await enqueueNotification({
